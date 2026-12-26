@@ -1,19 +1,30 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
-import { OUT_OF } from './config.js';
+import { endSession, mustBeOwner, mustTeach, requireUser, startSession } from './auth.js';
+import { OUT_OF, SUBJECTS } from './config.js';
 import { initDb, inTransaction, pool } from './db.js';
 import { UserError } from './errors.js';
 import { parseChemistry, parsePhysics, parseStudents } from './importers.js';
-import { getResults, resultsChanged } from './results.js';
-import { saveSubject } from './save.js';
+import { passwordMatches } from './passwords.js';
+import { forParent, getResults, resultsChanged } from './results.js';
+import { saveEdit, saveUpload } from './save.js';
 
 const app = express();
+app.set('trust proxy', 1); // the host puts one proxy in front of us; needed to see the real client address
+app.use(express.json({ limit: '10kb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } }).single('file');
 
 // Lets async handlers throw; the error handler at the bottom turns that into a response.
 const route = (handler) => (req, res, next) => handler(req, res).catch(next);
+
+function subjectFrom(req) {
+  const { subject } = req.params;
+  if (!Object.hasOwn(SUBJECTS, subject)) throw new UserError('Unknown subject.', 404);
+  return subject;
+}
 
 // Runs a parser on the uploaded file. A file the parser cannot make sense of is the user's problem, not a crash.
 async function readUpload(req, parser, ...args) {
@@ -26,7 +37,46 @@ async function readUpload(req, parser, ...args) {
   }
 }
 
+// ---- Parents: no login. Only the secret token finds a child, and only that child is returned. ----
+
+app.get('/api/parent/:token', route(async (req, res) => {
+  const child = (await getResults()).find((r) => r.token === req.params.token);
+  if (!child) throw new UserError('This link is not valid. Please ask the institute for a new one.', 404);
+  res.set('Cache-Control', 'no-store').json({ out_of: OUT_OF, ...forParent(child) });
+}));
+
+// ---- Login ----
+
+const loginLimit = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Too many login attempts. Please wait 15 minutes and try again.' },
+});
+app.post('/api/login', loginLimit, route(async (req, res) => {
+  const username = String(req.body.username ?? '').trim().toLowerCase();
+  const { rows: [user] } = await pool.query('SELECT * FROM users WHERE username = $1', [username]);
+  if (!user || !(await passwordMatches(String(req.body.password ?? ''), user.password_hash)))
+    throw new UserError('Wrong username or password.', 401);
+  startSession(res, user);
+  res.json({ ok: true });
+}));
+app.post('/api/logout', (req, res) => {
+  endSession(res);
+  res.json({ ok: true });
+});
+
+// ---- Staff: everything below needs a login ----
+
+app.use('/api', requireUser);
+
+app.get('/api/me', (req, res) => res.json({ user: req.user, subjects: SUBJECTS, out_of: OUT_OF }));
+app.get('/api/results', route(async (req, res) => res.json(await getResults())));
+app.get('/api/review', route(async (req, res) =>
+  res.json((await pool.query('SELECT * FROM review_items WHERE NOT dismissed ORDER BY subject, id')).rows)));
+app.get('/api/audit', route(async (req, res) =>
+  res.json((await pool.query('SELECT * FROM audit_log ORDER BY id DESC LIMIT 500')).rows)));
+
 app.post('/api/upload/students', upload, route(async (req, res) => {
+  mustBeOwner(req.user);
   const students = await readUpload(req, parseStudents);
   // A student who is already there keeps their token, so links sent to parents stay valid.
   await pool.query(
@@ -43,45 +93,49 @@ app.post('/api/upload/students', upload, route(async (req, res) => {
 
 const parsers = { physics: parsePhysics, chemistry: parseChemistry };
 app.post('/api/upload/:subject', upload, route(async (req, res) => {
-  const { subject } = req.params;
-  if (!Object.hasOwn(parsers, subject)) throw new UserError('Unknown subject.');
-  const who = String(req.body.who ?? '').trim();
-  if (!who) throw new UserError('Enter your name, so the change log can show who uploaded this.');
-
+  const subject = subjectFrom(req);
+  mustTeach(req.user, subject);
+  if (!parsers[subject]) throw new UserError('Marks for this subject cannot be uploaded as a file yet. Enter them on the Results page.');
   const students = (await pool.query('SELECT roll_no, name, batch FROM students')).rows;
-  if (!students.length) throw new UserError('Upload the student list first.');
+  if (!students.length) throw new UserError('The owner has to upload the student list first.');
+
   const parsed = await readUpload(req, parsers[subject], students);
-  const summary = await inTransaction((db) => saveSubject(db, subject, parsed, { who, source: req.file.originalname }));
+  const summary = await inTransaction((db) =>
+    saveUpload(db, subject, parsed, { who: req.user.name, source: req.file.originalname }));
   resultsChanged();
   res.json(summary);
 }));
 
-app.get('/api/results', route(async (req, res) => res.json({ out_of: OUT_OF, students: await getResults() })));
-app.get('/api/review', route(async (req, res) =>
-  res.json((await pool.query('SELECT * FROM review_items ORDER BY subject, id')).rows)));
-app.get('/api/audit', route(async (req, res) =>
-  res.json((await pool.query('SELECT * FROM audit_log ORDER BY id DESC LIMIT 500')).rows)));
+app.put('/api/scores/:subject/:rollNo', route(async (req, res) => {
+  const subject = subjectFrom(req);
+  mustTeach(req.user, subject);
+  await inTransaction((db) => saveEdit(db, subject, Number(req.params.rollNo), req.body, req.user.name));
+  resultsChanged();
+  res.json({ ok: true });
+}));
 
-// The parent link. Only the secret token finds a child, and only that child is returned.
-app.get('/api/parent/:token', route(async (req, res) => {
-  const child = (await getResults()).find((r) => r.token === req.params.token);
-  if (!child) return res.status(404).json({ error: 'This link is not valid. Please ask the institute for a new one.' });
-  const { token, ...result } = child;
-  res.set('Cache-Control', 'no-store').json({ out_of: OUT_OF, ...result });
+app.post('/api/review/:id/dismiss', route(async (req, res) => {
+  const { rows: [item] } = await pool.query('SELECT subject FROM review_items WHERE id = $1', [Number(req.params.id) || 0]);
+  if (!item) throw new UserError('This item no longer exists.', 404);
+  mustTeach(req.user, item.subject);
+  await pool.query('UPDATE review_items SET dismissed = true WHERE id = $1', [req.params.id]);
+  res.json({ ok: true });
 }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
-// The same server also serves the built React app. Unknown paths get the app, which handles /r/<token>.
+// ---- The same server also serves the built React app, which handles /r/<token> itself ----
+
 const dist = path.resolve(import.meta.dirname, '../../client/dist');
 app.use(express.static(dist));
 app.get('*', (req, res) => res.sendFile(path.join(dist, 'index.html')));
 
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
-  if (err instanceof UserError) return res.status(400).json({ error: err.message });
+  if (err instanceof UserError) return res.status(err.status).json({ error: err.message });
   if (err instanceof multer.MulterError)
     return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'This file is too large (the limit is 5 MB).' : 'The upload failed. Please try again.' });
+  if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') return res.status(400).json({ error: 'The request could not be read.' });
   console.error(err);
   res.status(500).json({ error: 'Something went wrong on our side. Nothing was changed. Please try again.' });
 });

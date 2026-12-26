@@ -1,54 +1,97 @@
-// Saves one subject's parsed file. Uploading the same file twice changes nothing:
-// marks are compared with what is stored, and only real differences are written and logged.
+// The only place that changes marks. Every change is logged, and three rules protect the data:
+//   1. Saving the same thing twice changes nothing, so a re-uploaded file cannot double anything.
+//   2. Marks typed in by a person are never overwritten by a file.
+//   3. An edit must start from the latest version, so one teacher cannot wipe out another's change.
+import { UserError } from './errors.js';
+import { checkEdit } from './rules.js';
 
-export async function saveSubject(db, subject, parsed, { who, source }) {
-  // One upload per subject at a time. The lock is released when the transaction ends.
-  await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [subject]);
+// One writer per subject at a time. The lock is released when the transaction ends.
+const lockSubject = (db, subject) => db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [subject]);
 
-  const stored = await db.query('SELECT roll_no, component, value FROM marks WHERE subject = $1', [subject]);
-  const oldMark = new Map(stored.rows.map((m) => [`${m.roll_no}|${m.component}`, Number(m.value)]));
-  const absentRows = await db.query('SELECT roll_no FROM absences WHERE subject = $1', [subject]);
-  const wasAbsent = new Set(absentRows.rows.map((a) => a.roll_no));
-  const hadMarks = new Set(stored.rows.map((m) => m.roll_no));
+// What differs between the stored score and the new one, as [component, old value, new value].
+export function differences(old, next) {
+  const changes = [];
+  const attendance = (score) => (score.absent ? 'absent' : 'present');
+  if ((old?.absent ?? false) !== next.absent) changes.push(['attendance', old ? attendance(old) : null, attendance(next)]);
+  for (const part of new Set([...Object.keys(old?.marks ?? {}), ...Object.keys(next.marks)]))
+    if (old?.marks[part] !== next.marks[part]) changes.push([part, old?.marks[part] ?? null, next.marks[part] ?? null]);
+  return changes;
+}
 
-  const toWrite = parsed.entries.filter((e) => oldMark.get(`${e.roll_no}|${e.component}`) !== e.value);
-  const nowPresent = [...new Set(parsed.entries.map((e) => e.roll_no))].filter((roll) => wasAbsent.has(roll));
-  const nowAbsent = parsed.absences.filter((roll) => !wasAbsent.has(roll));
-
-  const changes = [
-    ...toWrite.map((e) => [e.roll_no, e.component, oldMark.get(`${e.roll_no}|${e.component}`) ?? null, e.value]),
-    ...nowPresent.map((roll) => [roll, 'attendance', 'absent', 'present']),
-    ...nowAbsent.map((roll) => [roll, 'attendance', hadMarks.has(roll) ? 'present' : null, 'absent']),
-  ];
-  const column = (rows, i) => rows.map((row) => (row[i] === null ? null : String(row[i])));
-
+// records: [{ roll_no, absent, marks, changes }]
+async function write(db, subject, records, { who, source, byHand }) {
   await db.query(
-    `INSERT INTO marks (roll_no, subject, component, value)
-     SELECT roll_no, $1, component, value FROM unnest($2::int[], $3::text[], $4::numeric[]) AS t(roll_no, component, value)
-     ON CONFLICT (roll_no, subject, component) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [subject, toWrite.map((e) => e.roll_no), toWrite.map((e) => e.component), toWrite.map((e) => e.value)]);
-  await db.query('DELETE FROM absences WHERE subject = $1 AND roll_no = ANY($2::int[])', [subject, nowPresent]);
-  await db.query('INSERT INTO absences (roll_no, subject) SELECT unnest($2::int[]), $1', [subject, nowAbsent]);
-  await db.query('DELETE FROM marks WHERE subject = $1 AND roll_no = ANY($2::int[])', [subject, nowAbsent]);
+    `INSERT INTO scores (roll_no, subject, absent, marks, by_hand, updated_by)
+     SELECT roll_no, $1, absent, marks::jsonb, $2, $3 FROM unnest($4::int[], $5::bool[], $6::text[]) AS t(roll_no, absent, marks)
+     ON CONFLICT (roll_no, subject) DO UPDATE SET
+       absent = EXCLUDED.absent, marks = EXCLUDED.marks, by_hand = EXCLUDED.by_hand,
+       updated_by = EXCLUDED.updated_by, updated_at = now(), version = scores.version + 1`,
+    [subject, byHand, who, records.map((r) => r.roll_no), records.map((r) => r.absent), records.map((r) => JSON.stringify(r.marks))]);
+
+  const log = records.flatMap((r) => r.changes.map((change) => [r.roll_no, ...change]));
+  const column = (i) => log.map((row) => (row[i] === null ? null : String(row[i])));
   await db.query(
     `INSERT INTO audit_log (who, source, subject, roll_no, component, old_value, new_value)
      SELECT $1, $2, $3, * FROM unnest($4::int[], $5::text[], $6::text[], $7::text[])`,
-    [who, source, subject, ...[0, 1, 2, 3].map((i) => column(changes, i))]);
+    [who, source, subject, column(0), column(1), column(2), column(3)]);
+}
 
-  // The review list always describes the latest file of this subject.
-  await db.query('DELETE FROM review_items WHERE subject = $1', [subject]);
+// Saves a parsed file (see judge() in importers.js) and returns a summary for the uploader.
+export async function saveUpload(db, subject, parsed, { who, source }) {
+  await lockSubject(db, subject);
+  const { rows } = await db.query('SELECT roll_no, absent, marks, by_hand, updated_by FROM scores WHERE subject = $1', [subject]);
+  const stored = new Map(rows.map((score) => [score.roll_no, score]));
+
+  const toWrite = [];
+  const summary = { added: 0, changed: 0, unchanged: 0, kept_by_hand: 0 };
+  // A person has already decided about hand-entered students; the file has no say there.
+  const review = parsed.review.filter((item) => !stored.get(item.roll_no)?.by_hand);
+
+  for (const row of parsed.rows) {
+    const old = stored.get(row.roll_no);
+    const changes = differences(old, row);
+    if (!changes.length) summary.unchanged++;
+    else if (old?.by_hand) {
+      summary.kept_by_hand++;
+      review.push({
+        roll_no: row.roll_no, row_label: row.label, raw: row.raw,
+        reason: `The file differs from the marks ${old.updated_by} entered by hand. The hand-entered marks were kept.`,
+      });
+    } else {
+      old ? summary.changed++ : summary.added++;
+      toWrite.push({ ...row, changes });
+    }
+  }
+  await write(db, subject, toWrite, { who, source, byHand: false });
+
+  // The review list follows the latest file, except items a person has already dismissed.
+  await db.query('DELETE FROM review_items WHERE subject = $1 AND NOT dismissed', [subject]);
   await db.query(
-    `INSERT INTO review_items (subject, source, row_label, reason, raw)
-     SELECT $1, $2, row_label, reason, raw::jsonb FROM unnest($3::text[], $4::text[], $5::text[]) AS t(row_label, reason, raw)`,
-    [subject, source, parsed.review.map((r) => r.row_label), parsed.review.map((r) => r.reason), parsed.review.map((r) => JSON.stringify(r.raw))]);
+    `INSERT INTO review_items (subject, source, roll_no, row_label, reason, raw)
+     SELECT $1, $2, roll_no, row_label, reason, raw::jsonb
+     FROM unnest($3::int[], $4::text[], $5::text[], $6::text[]) AS t(roll_no, row_label, reason, raw)
+     ON CONFLICT (subject, row_label, reason) DO NOTHING`,
+    [subject, source, review.map((r) => r.roll_no), review.map((r) => r.row_label), review.map((r) => r.reason), review.map((r) => JSON.stringify(r.raw))]);
+  const open = await db.query('SELECT count(*)::int AS n FROM review_items WHERE subject = $1 AND NOT dismissed', [subject]);
 
-  const added = toWrite.filter((e) => !oldMark.has(`${e.roll_no}|${e.component}`)).length;
-  return {
-    added,
-    changed: toWrite.length - added,
-    unchanged: parsed.entries.length - toWrite.length,
-    absent: parsed.absences.length,
-    needs_review: parsed.review.length,
-    warnings: parsed.warnings,
-  };
+  return { ...summary, needs_review: open.rows[0].n, warnings: parsed.warnings };
+}
+
+// Saves marks typed on screen. edit: { absent, marks, version }, where version is the one
+// the person was looking at (0 when there were no marks yet).
+export async function saveEdit(db, subject, rollNo, edit, who) {
+  const next = checkEdit(subject, edit);
+  if (!Number.isInteger(rollNo) || !Number.isInteger(edit.version)) throw new UserError('The request could not be read.');
+  await lockSubject(db, subject);
+  const student = await db.query('SELECT 1 FROM students WHERE roll_no = $1', [rollNo]);
+  if (!student.rowCount) throw new UserError('This student is not on the list.', 404);
+
+  const { rows: [old] } = await db.query('SELECT absent, marks, version FROM scores WHERE subject = $1 AND roll_no = $2', [subject, rollNo]);
+  if ((old?.version ?? 0) !== edit.version)
+    throw new UserError('Someone else changed these marks while you were editing. Nothing was saved. The latest marks are shown now; please check them and try again.', 409);
+
+  const changes = differences(old, next);
+  if (changes.length) await write(db, subject, [{ roll_no: rollNo, ...next, changes }], { who, source: 'edited on screen', byHand: true });
+  // Typing in a student's marks answers any open question about them.
+  await db.query('UPDATE review_items SET dismissed = true WHERE subject = $1 AND roll_no = $2', [subject, rollNo]);
 }

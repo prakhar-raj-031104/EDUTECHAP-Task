@@ -8,4 +8,5 @@ export const OUT_OF = 40;
 export const SUBJECTS = {
   physics: { parts: { q1: 10, q2: 10, q3: 10, q4: 10 }, fullMarksFor: ['q3'] }, // Q3 had a printing mistake
   chemistry: { parts: { part_a: 20, part_b: 30 } },
+  maths: { parts: { marks: 40 } },
 };

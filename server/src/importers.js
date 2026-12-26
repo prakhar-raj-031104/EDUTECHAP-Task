@@ -9,12 +9,11 @@ import readXlsxFile from 'read-excel-file/node';
 import { SUBJECTS } from './config.js';
 import { UserError } from './errors.js';
 import { namesMatch } from './names.js';
+import { pretty, sum } from './rules.js';
 
 const text = (v) => String(v ?? '').trim();
 const isBlank = (v) => text(v) === '';
 const isAbsent = (v) => /^(ab|absent)$/i.test(text(v));
-const sum = (numbers) => numbers.reduce((a, b) => a + b, 0);
-const pretty = (part) => part.replace('_', ' ').toUpperCase(); // part_a -> PART A
 
 // Finds columns by the start of their header text, so the order of columns never matters.
 function findColumns(headerRow, wanted) {
@@ -39,23 +38,28 @@ function readMark(cell) {
   return null;
 }
 
-// rows: [{ label, raw, cells: { part: cell }, total, roll | problem, note? }]
+// Takes rows from a reader: [{ label, raw, cells: { part: cell }, total, roll | problem, note? }]
+// Returns  rows     records ready to save: [{ roll_no, absent, marks, label, raw }]
+//          review   rows a person must decide about: [{ roll_no, row_label, reason, raw }]
+//          warnings things we did on our own that the uploader should know
 function judge(subject, rows, students) {
   const maxOf = SUBJECTS[subject].parts;
-  const out = { entries: [], absences: [], review: [], warnings: [] };
-  const review = (row, reason) => out.review.push({ row_label: row.label, reason, raw: row.raw });
+  const out = { rows: [], review: [], warnings: [] };
+  const review = (row, reason, raw = row.raw) =>
+    out.review.push({ roll_no: row.roll ?? null, row_label: row.label, reason, raw });
+  const save = (row, absent, marks) => out.rows.push({ roll_no: row.roll, absent, marks, label: row.label, raw: row.raw });
 
   for (const row of rows) if (!row.roll) review(row, row.problem);
   const byRoll = Map.groupBy(rows.filter((row) => row.roll), (row) => row.roll);
 
-  for (const [roll, sameStudent] of byRoll) {
-    if (sameStudent.length > 1) {
-      sameStudent.forEach((row) => review(row, 'This student appears more than once in the file.'));
+  for (const [row, ...copies] of byRoll.values()) {
+    if (copies.length) {
+      const allRows = [row, ...copies].flatMap((copy, i) => (i ? ['and', ...copy.raw] : copy.raw));
+      review(row, 'This student appears more than once in the file.', allRows);
       continue;
     }
-    const [row] = sameStudent;
     const cells = Object.values(row.cells);
-    if (cells.some(isAbsent)) { out.absences.push(roll); continue; }
+    if (cells.some(isAbsent)) { save(row, true, {}); continue; }
     if (cells.every(isBlank)) { review(row, 'No marks in this row: absent, or not entered yet?'); continue; }
 
     const marks = {};
@@ -75,7 +79,7 @@ function judge(subject, rows, students) {
     if (odd && !totalAgrees) { review(row, 'A mark is written in an unusual way and the total does not confirm how we read it.'); continue; }
     if (!totalAgrees) out.warnings.push(`${row.label}: the file's total says ${text(row.total)}, the marks add up to ${total}. Using ${total}.`);
     if (row.note) out.warnings.push(row.note);
-    for (const [component, value] of Object.entries(marks)) out.entries.push({ roll_no: roll, component, value });
+    save(row, false, marks);
   }
 
   const missing = students.filter((s) => !byRoll.has(s.roll_no)).map((s) => `${s.roll_no} ${s.name}`);

@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from './api.js';
+import { api, title } from './api.js';
+import EditScore from './EditScore.jsx';
+import Login from './Login.jsx';
 import Score from './Score.jsx';
 import UploadBox from './UploadBox.jsx';
 
-const title = (subject) => subject[0].toUpperCase() + subject.slice(1);
-
-function ResultsTable({ results }) {
-  const subjects = Object.keys(results.students[0]?.subjects ?? {});
-  if (!results.students.length) return <p className="muted">No students yet. Start in “Upload marks”.</p>;
+function ResultsTable({ students, subjects, outOf, mayChange, onEdit }) {
+  if (!students.length) return <p className="muted">No students yet. The owner starts in “Upload marks”.</p>;
   return (
     <table>
       <thead><tr><th>Roll</th><th>Name</th><th>Batch</th>{subjects.map((s) => <th key={s}>{title(s)}</th>)}<th>Total</th><th>Rank</th><th>Parent link</th></tr></thead>
       <tbody>
-        {results.students.map((r) => (
-          <tr key={r.roll_no}>
-            <td>{r.roll_no}</td><td>{r.name}</td><td>{r.batch}</td>
-            {subjects.map((s) => <td key={s}><Score result={r.subjects[s]} outOf={results.out_of} /></td>)}
-            <td>{r.total ?? '—'}</td><td>{r.rank ?? '—'}</td>
-            <td><a href={`/r/${r.token}`} target="_blank" rel="noreferrer">Open</a></td>
+        {students.map((student) => (
+          <tr key={student.roll_no}>
+            <td>{student.roll_no}</td><td>{student.name}</td><td>{student.batch}</td>
+            {subjects.map((subject) => (
+              <td key={subject}>
+                <Score result={student.subjects[subject]} outOf={outOf} />
+                {mayChange(subject) && <button className="link" onClick={() => onEdit(student.roll_no, subject)}>Edit</button>}
+              </td>
+            ))}
+            <td>{student.total ?? '—'}</td><td>{student.rank ?? '—'}</td>
+            <td><a href={`/r/${student.token}`} target="_blank" rel="noreferrer">Open</a></td>
           </tr>
         ))}
       </tbody>
@@ -25,16 +29,22 @@ function ResultsTable({ results }) {
   );
 }
 
-function ReviewTable({ review }) {
+function ReviewTable({ review, mayChange, onEdit, onDismiss }) {
   if (!review.length) return <p className="muted">Nothing needs review.</p>;
   return (
     <table>
-      <thead><tr><th>Subject</th><th>Row in the file</th><th>Why it was not saved</th><th>What the file says</th></tr></thead>
+      <thead><tr><th>Subject</th><th>Row in the file</th><th>Why it was not saved</th><th>What the file says</th><th /></tr></thead>
       <tbody>
         {review.map((item) => (
           <tr key={item.id}>
             <td>{title(item.subject)}</td><td>{item.row_label}</td><td>{item.reason}</td>
             <td className="muted">{item.raw.filter((cell) => cell !== null && cell !== '').join(' | ')}</td>
+            <td>{mayChange(item.subject) && (
+              <span className="row">
+                {item.roll_no && <button onClick={() => onEdit(item.roll_no, item.subject)}>Enter marks</button>}
+                <button onClick={() => onDismiss(item)}>Dismiss</button>
+              </span>
+            )}</td>
           </tr>
         ))}
       </tbody>
@@ -46,7 +56,7 @@ function ChangeLog({ audit }) {
   if (!audit.length) return <p className="muted">No changes yet.</p>;
   return (
     <table>
-      <thead><tr><th>When</th><th>Who</th><th>File</th><th>Roll</th><th>Subject</th><th>Part</th><th>Old</th><th>New</th></tr></thead>
+      <thead><tr><th>When</th><th>Who</th><th>How</th><th>Roll</th><th>Subject</th><th>Part</th><th>Old</th><th>New</th></tr></thead>
       <tbody>
         {audit.map((a) => (
           <tr key={a.id}>
@@ -60,46 +70,74 @@ function ChangeLog({ audit }) {
 }
 
 export default function App() {
+  const [session, setSession] = useState(undefined); // undefined: checking, null: logged out, else { user, subjects, out_of }
+  const [data, setData] = useState(null); // { students, review, audit }
   const [tab, setTab] = useState('results');
-  const [who, setWho] = useState('');
-  const [data, setData] = useState(null); // { results, review, audit }
+  const [editing, setEditing] = useState(null); // { rollNo, subject }
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const [results, review, audit] = await Promise.all([api('/results'), api('/review'), api('/audit')]);
-      setData({ results, review, audit });
+      const me = await api('/me');
+      const [students, review, audit] = await Promise.all([api('/results'), api('/review'), api('/audit')]);
+      setSession(me);
+      setData({ students, review, audit });
       setError('');
     } catch (err) {
-      setError(err.message);
+      if (err.status === 401) setSession(null);
+      else setError(err.message);
     }
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const tabs = { results: 'Results', upload: 'Upload marks', review: `Needs review${data ? ` (${data.review.length})` : ''}`, audit: 'Change log' };
+  // Runs a change, then reloads. Any failure is shown at the top of the page.
+  const change = (action) => action().then(load, (err) => setError(err.message));
+
+  if (session === null) return <Login onLoggedIn={load} />;
+  if (!session || !data) return <main>{error ? <p className="error" role="alert">{error} <button onClick={load}>Try again</button></p> : <p>Loading…</p>}</main>;
+
+  const { user, subjects, out_of: outOf } = session;
+  const isOwner = user.role === 'owner';
+  const mayChange = (subject) => isOwner || user.subject === subject;
+  const edit = (rollNo, subject) => setEditing({ rollNo, subject });
+  const tabs = { results: 'Results', upload: 'Upload marks', review: `Needs review (${data.review.length})`, audit: 'Change log' };
+  const uploadable = ['physics', 'chemistry'].filter(mayChange);
+
   return (
     <main>
-      <h1>Test results</h1>
-      <nav>
+      <header className="row spread">
+        <h1>Test results</h1>
+        <span>{user.name} <button onClick={() => change(() => api('/logout', { method: 'POST' }))}>Log out</button></span>
+      </header>
+      <nav className="row">
         {Object.entries(tabs).map(([key, text]) => (
           <button key={key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{text}</button>
         ))}
       </nav>
-      {error && <p className="error" role="alert">{error} <button onClick={load}>Try again</button></p>}
+      {error && <p className="error" role="alert">{error}</p>}
 
+      {tab === 'results' && <ResultsTable students={data.students} subjects={Object.keys(subjects)} outOf={outOf} mayChange={mayChange} onEdit={edit} />}
       {tab === 'upload' && (
         <section>
-          <label>Your name <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="e.g. Physics sir" /></label>
-          <UploadBox label="1. Student list (students.csv)" kind="students" who={who} onSaved={load} />
-          <UploadBox label="2. Physics marks (Excel)" kind="physics" who={who} onSaved={load} />
-          <UploadBox label="3. Chemistry marks (CSV)" kind="chemistry" who={who} onSaved={load} />
-          <p className="muted">Uploading the same file again is safe. Only marks that changed are updated.</p>
+          {isOwner && <UploadBox label="Student list (students.csv)" kind="students" onSaved={load} />}
+          {uploadable.map((subject) => <UploadBox key={subject} label={`${title(subject)} marks`} kind={subject} onSaved={load} />)}
+          <p className="muted">Uploading the same file again is safe: only marks that changed are updated, and marks entered by hand are never overwritten. Maths marks are entered on the Results page for now.</p>
         </section>
       )}
-      {!data && !error && <p>Loading…</p>}
-      {data && tab === 'results' && <ResultsTable results={data.results} />}
-      {data && tab === 'review' && <ReviewTable review={data.review} />}
-      {data && tab === 'audit' && <ChangeLog audit={data.audit} />}
+      {tab === 'review' && (
+        <ReviewTable review={data.review} mayChange={mayChange} onEdit={edit}
+          onDismiss={(item) => change(() => api(`/review/${item.id}/dismiss`, { method: 'POST' }))} />
+      )}
+      {tab === 'audit' && <ChangeLog audit={data.audit} />}
+
+      {editing && (
+        <EditScore
+          student={data.students.find((s) => s.roll_no === editing.rollNo)} subject={editing.subject} parts={subjects[editing.subject].parts}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); load(); }}
+          onConflict={(message) => { setEditing(null); load().then(() => setError(message)); }}
+        />
+      )}
     </main>
   );
 }

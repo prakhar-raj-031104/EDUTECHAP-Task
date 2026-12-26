@@ -2,7 +2,9 @@
   "name": "marks-server",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
@@ -11,6 +13,7 @@
   "dependencies": {
     "csv-parse": "^7.0.3",
     "express": "^4.22.3",
+    "express-rate-limit": "^8.7.6",
     "multer": "^2.0.2",
     "pg": "^8.23.1",
     "read-excel-file": "^9.3.32"

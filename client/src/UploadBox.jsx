@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { uploadFile } from './api.js';
 
 // One file input. Uploads as soon as a file is chosen and shows what the server did with it.
-export default function UploadBox({ label, kind, who, onSaved }) {
+export default function UploadBox({ label, kind, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [summary, setSummary] = useState(null);
@@ -15,7 +15,7 @@ export default function UploadBox({ label, kind, who, onSaved }) {
     setError('');
     setSummary(null);
     try {
-      setSummary(await uploadFile(kind, file, who));
+      setSummary(await uploadFile(kind, file));
       onSaved();
     } catch (err) {
       setError(err.message);
@@ -34,7 +34,8 @@ export default function UploadBox({ label, kind, who, onSaved }) {
         <div className="muted">
           {'students' in summary
             ? <p>{summary.students} students saved.</p>
-            : <p>{summary.added} added, {summary.changed} changed, {summary.unchanged} unchanged, {summary.absent} absent, {summary.needs_review} need review.</p>}
+            : <p>Students: {summary.added} added, {summary.changed} changed, {summary.unchanged} unchanged
+                {summary.kept_by_hand > 0 && `, ${summary.kept_by_hand} kept as entered by hand`}. {summary.needs_review} need review.</p>}
           <ul>{summary.warnings?.map((warning) => <li key={warning}>{warning}</li>)}</ul>
         </div>
       )}

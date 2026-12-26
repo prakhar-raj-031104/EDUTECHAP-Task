@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { parseChemistry, parsePhysics, parseStudents } from '../src/importers.js';
 import { namesMatch } from '../src/names.js';
-import { addRanks, subjectResult } from '../src/rules.js';
+import { addRanks, checkEdit, subjectResult } from '../src/rules.js';
 
 const file = (name) => fs.readFileSync(new URL(`../../sample-data/${name}`, import.meta.url));
 const students = parseStudents(file('students.csv'));
-const marksOf = (parsed, roll) =>
-  Object.fromEntries(parsed.entries.filter((e) => e.roll_no === roll).map((e) => [e.component, e.value]));
+const marksOf = (parsed, roll) => parsed.rows.find((row) => row.roll_no === roll)?.marks;
+const absent = (parsed) => parsed.rows.filter((row) => row.absent).map((row) => row.roll_no);
 const reviewed = (parsed) => parsed.review.map((r) => r.row_label).sort();
 
 test('student list', () => {
@@ -27,8 +27,8 @@ test('names written differently are the same student, similar names are not', ()
 
 test('physics: clean rows are saved, doubtful rows go to review', async () => {
   const physics = await parsePhysics(file('physics_marks.xlsx'), students);
-  assert.deepEqual(reviewed(physics), ['108 Tanvi Deshpande', '112 Rohan Das', '112 Rohan Das', '120 Neha Singh', '141 Karthik S']);
-  assert.deepEqual(physics.absences, [111, 114]);
+  assert.deepEqual(reviewed(physics), ['108 Tanvi Deshpande', '112 Rohan Das', '120 Neha Singh', '141 Karthik S']);
+  assert.deepEqual(absent(physics), [111, 114]);
   assert.deepEqual(marksOf(physics, 106), { q1: 5, q2: 9, q3: 7, q4: 7 }, '"6+1" is 7');
   assert.deepEqual(marksOf(physics, 122), { q1: 7, q2: 0, q3: 5, q4: 6 }, '"-" is 0');
   assert.deepEqual(marksOf(physics, 133), { q1: 4, q2: 9, q3: 8, q4: 0 }, 'letter O is 0');
@@ -39,7 +39,7 @@ test('physics: clean rows are saved, doubtful rows go to review', async () => {
 test('chemistry: students are found by name', () => {
   const chemistry = parseChemistry(file('chemistry_marks.csv'), students);
   assert.deepEqual(reviewed(chemistry), ['Ananya I', 'Ishaan Gupta']);
-  assert.deepEqual(chemistry.absences, [114, 124]);
+  assert.deepEqual(absent(chemistry), [114, 124]);
   assert.deepEqual(marksOf(chemistry, 104), { part_a: 12, part_b: 23 }, 'Aarav Sharma of section A');
   assert.deepEqual(marksOf(chemistry, 121), { part_a: 18, part_b: 27 }, 'the other Aarav Sharma');
   assert.deepEqual(marksOf(chemistry, 128), { part_a: 18, part_b: 22 }, '"Reddy, Pranav"');
@@ -50,14 +50,22 @@ test('chemistry corrected file: swapped columns are read by their headers', () =
   assert.deepEqual(reviewed(corrected), ['Ananya I']);
   assert.deepEqual(marksOf(corrected, 101), { part_a: 11, part_b: 15 });
   assert.deepEqual(marksOf(corrected, 110), { part_a: 15, part_b: 24 });
-  assert.deepEqual(marksOf(corrected, 102), {}, 'Karan Mehta is not in this file, so nothing is said about him');
+  assert.equal(marksOf(corrected, 102), undefined, 'Karan Mehta is not in this file, so nothing is said about him');
 });
 
 test("the owner's rules", () => {
-  assert.deepEqual(subjectResult('physics', { q1: 8, q2: 4, q3: 8, q4: 4 }), { status: 'ok', score: 26 }, 'Q3 counts as 10');
-  assert.deepEqual(subjectResult('chemistry', { part_a: 15, part_b: 24 }), { status: 'ok', score: 31.2 }, '39/50 shown out of 40');
-  assert.deepEqual(subjectResult('physics', {}, true), { status: 'absent' });
-  assert.deepEqual(subjectResult('physics', {}), { status: 'pending' });
+  const score = (subject, marks) => subjectResult(subject, { absent: false, marks });
+  assert.deepEqual(score('physics', { q1: 8, q2: 4, q3: 8, q4: 4 }), { status: 'ok', score: 26 }, 'Q3 counts as 10');
+  assert.deepEqual(score('chemistry', { part_a: 15, part_b: 24 }), { status: 'ok', score: 31.2 }, '39/50 shown out of 40');
+  assert.deepEqual(subjectResult('physics', { absent: true, marks: {} }), { status: 'absent' });
+  assert.deepEqual(subjectResult('physics', undefined), { status: 'pending' });
   const ranks = addRanks([{ complete: true, total: 50 }, { complete: true, total: 60 }, { complete: true, total: 50 }, { complete: false, total: 70, rank: null }]);
   assert.deepEqual(ranks.map((r) => r.rank), [2, 1, 2, null]);
+});
+
+test('marks typed on screen are checked', () => {
+  assert.deepEqual(checkEdit('maths', { marks: { marks: 32.5 } }), { absent: false, marks: { marks: 32.5 } });
+  assert.deepEqual(checkEdit('maths', { absent: true, marks: { marks: 10 } }), { absent: true, marks: {} });
+  assert.throws(() => checkEdit('maths', { marks: { marks: 45 } }), /from 0 to 40/);
+  assert.throws(() => checkEdit('physics', { marks: { q1: 5 } }), /Q2 must be a number/);
 });

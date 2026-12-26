@@ -1,142 +1,165 @@
-// Turn each teacher's file into: clean entries, absences, rows needing review,
-// and warnings. Nothing here touches the database, so it is easy to test.
+// Reads each file exactly as the institute sends it. Nothing here touches the database.
+//
+// Every subject goes through the same two steps:
+//   1. a reader finds the rows and works out which student each row belongs to;
+//   2. judge() decides for each row: save it, mark absent, or ask a person.
+// The app never guesses: a row it is not sure about goes to the review list.
 import { parse } from 'csv-parse/sync';
-import XLSX from 'xlsx';
+import readXlsxFile from 'read-excel-file/node';
+import { SUBJECTS } from './config.js';
+import { UserError } from './errors.js';
 import { namesMatch } from './names.js';
 
-const isAbsent = (v) => /^(ab|absent)$/i.test(String(v ?? '').trim());
-const isBlank = (v) => v === null || v === undefined || String(v).trim() === '';
+const text = (v) => String(v ?? '').trim();
+const isBlank = (v) => text(v) === '';
+const isAbsent = (v) => /^(ab|absent)$/i.test(text(v));
+const sum = (numbers) => numbers.reduce((a, b) => a + b, 0);
+const pretty = (part) => part.replace('_', ' ').toUpperCase(); // part_a -> PART A
 
+// Finds columns by the start of their header text, so the order of columns never matters.
+function findColumns(headerRow, wanted) {
+  const headers = (headerRow ?? []).map((h) => text(h).toLowerCase());
+  const at = {};
+  for (const [key, start] of Object.entries(wanted)) at[key] = headers.findIndex((h) => h.startsWith(start));
+  const missing = Object.keys(at).filter((key) => at[key] === -1).map((key) => `"${wanted[key]}"`);
+  if (missing.length) throw new UserError(`This file has no column starting with ${missing.join(', ')}.`);
+  return at;
+}
+
+const pick = (row, columns, keys) => Object.fromEntries(keys.map((key) => [key, row[columns[key]]]));
+
+// Reads one mark. `odd` means we had to interpret it: "6+1", "-" or the letter O for zero.
+const NUMBER = /^\d+(\.\d+)?$/;
+function readMark(cell) {
+  const s = text(cell);
+  if (NUMBER.test(s)) return { value: Number(s) };
+  const pieces = s.split('+').map(text);
+  if (pieces.length > 1 && pieces.every((p) => NUMBER.test(p))) return { value: sum(pieces.map(Number)), odd: true };
+  if (s === '-' || /^o$/i.test(s)) return { value: 0, odd: true };
+  return null;
+}
+
+// rows: [{ label, raw, cells: { part: cell }, total, roll | problem, note? }]
+function judge(subject, rows, students) {
+  const maxOf = SUBJECTS[subject].parts;
+  const out = { entries: [], absences: [], review: [], warnings: [] };
+  const review = (row, reason) => out.review.push({ row_label: row.label, reason, raw: row.raw });
+
+  for (const row of rows) if (!row.roll) review(row, row.problem);
+  const byRoll = Map.groupBy(rows.filter((row) => row.roll), (row) => row.roll);
+
+  for (const [roll, sameStudent] of byRoll) {
+    if (sameStudent.length > 1) {
+      sameStudent.forEach((row) => review(row, 'This student appears more than once in the file.'));
+      continue;
+    }
+    const [row] = sameStudent;
+    const cells = Object.values(row.cells);
+    if (cells.some(isAbsent)) { out.absences.push(roll); continue; }
+    if (cells.every(isBlank)) { review(row, 'No marks in this row: absent, or not entered yet?'); continue; }
+
+    const marks = {};
+    let problem;
+    let odd = false;
+    for (const [part, cell] of Object.entries(row.cells)) {
+      const mark = readMark(cell);
+      if (!mark) problem = isBlank(cell) ? `${pretty(part)} is empty.` : `${pretty(part)} says "${text(cell)}", which is not a mark.`;
+      else if (mark.value > maxOf[part]) problem = `${pretty(part)} is ${mark.value}, but it is out of ${maxOf[part]}.`;
+      else { marks[part] = mark.value; odd ||= Boolean(mark.odd); }
+    }
+    if (problem) { review(row, problem); continue; }
+
+    // The teacher's total is never used as a mark, only as a cross-check.
+    const total = sum(Object.values(marks));
+    const totalAgrees = Number(row.total) === total;
+    if (odd && !totalAgrees) { review(row, 'A mark is written in an unusual way and the total does not confirm how we read it.'); continue; }
+    if (!totalAgrees) out.warnings.push(`${row.label}: the file's total says ${text(row.total)}, the marks add up to ${total}. Using ${total}.`);
+    if (row.note) out.warnings.push(row.note);
+    for (const [component, value] of Object.entries(marks)) out.entries.push({ roll_no: roll, component, value });
+  }
+
+  const missing = students.filter((s) => !byRoll.has(s.roll_no)).map((s) => `${s.roll_no} ${s.name}`);
+  if (missing.length) out.warnings.push(`Not in this file, so left as they were: ${missing.join(', ')}.`);
+  return out;
+}
+
+// students.csv: roll_no, name, batch, parent_email
 export function parseStudents(buffer) {
-  const rows = parse(buffer, { bom: true, columns: true, trim: true, skip_empty_lines: true });
-  return rows.map((r) => ({
-    roll_no: Number(r.roll_no),
-    name: r.name,
-    batch: r.batch,
-    parent_email: r.parent_email,
-  }));
+  const [header, ...lines] = parse(buffer, { bom: true, skip_empty_lines: true });
+  const at = findColumns(header, { roll_no: 'roll', name: 'name', batch: 'batch', parent_email: 'parent' });
+  const students = lines.map((line, i) => {
+    const s = pick(line, at, Object.keys(at));
+    const roll_no = Number(text(s.roll_no));
+    if (!Number.isInteger(roll_no) || roll_no <= 0 || isBlank(s.name))
+      throw new UserError(`Line ${i + 2} of the student list needs a roll number and a name.`);
+    return { roll_no, name: text(s.name), batch: text(s.batch).toUpperCase(), parent_email: text(s.parent_email) || null };
+  });
+  if (!students.length) throw new UserError('The student list is empty.');
+  if (new Set(students.map((s) => s.roll_no)).size !== students.length)
+    throw new UserError('The same roll number appears twice in the student list.');
+  return students;
 }
 
-// ---------- Physics (Excel): Roll No, Student, Q1..Q4 (10 each), Total ----------
+// Physics (Excel): title lines, then Roll No | Student | Q1..Q4 | Total, with divider and footer rows.
+export async function parsePhysics(buffer, students) {
+  const [{ data: grid }] = await readXlsxFile(buffer);
+  const headerAt = grid.findIndex((row) => row.some((cell) => /^roll/i.test(text(cell))));
+  const at = findColumns(grid[headerAt], { roll: 'roll', name: 'student', q1: 'q1', q2: 'q2', q3: 'q3', q4: 'q4', total: 'total' });
+  const parts = Object.keys(SUBJECTS.physics.parts);
+  const onList = new Set(students.map((s) => s.roll_no));
 
-// Reads one question cell. Returns { value } or { odd: true, value } when we had
-// to interpret it ("6+1", "-", letter "O"), or { bad: true } when we cannot.
-function readCell(v) {
-  if (typeof v === 'number') return { value: v };
-  const s = String(v ?? '').trim();
-  if (/^\d+(\.\d+)?$/.test(s)) return { value: Number(s) };
-  if (/^\d+(\.\d+)?(\s*\+\s*\d+(\.\d+)?)+$/.test(s))
-    return { odd: true, value: s.split('+').reduce((a, b) => a + Number(b), 0) };
-  if (s === '-' || /^o$/i.test(s)) return { odd: true, value: 0 };
-  return { bad: true };
-}
+  const rows = [];
+  for (const raw of grid.slice(headerAt + 1)) {
+    const cells = pick(raw, at, parts);
+    const name = text(raw[at.name]);
+    const roll = text(raw[at.roll]);
+    if (!roll && Object.values(cells).every(isBlank)) continue; // "BATCH B", "Class avg", blank lines
 
-export function parsePhysics(buffer, students) {
-  const sheet = XLSX.read(buffer).Sheets[XLSX.read(buffer).SheetNames[0]];
-  const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null });
-  const headerAt = grid.findIndex((r) => r.some((c) => /roll/i.test(String(c ?? ''))));
-  if (headerAt === -1) throw new Error('Could not find the "Roll No" header row');
-  const head = grid[headerAt].map((c) => String(c ?? '').trim().toLowerCase());
-  const col = (name) => head.indexOf(name);
-  const cRoll = col('roll no'), cName = col('student'), cTotal = col('total');
-  const cQ = ['q1', 'q2', 'q3', 'q4'].map(col);
-
-  const out = { entries: [], absences: [], review: [], warnings: [], seen: new Set() };
-  const byRoll = new Map(students.map((s) => [s.roll_no, s]));
-  const rowsByRoll = new Map();
-
-  for (const row of grid.slice(headerAt + 1)) {
-    const name = String(row[cName] ?? '').trim();
-    const q = cQ.map((i) => row[i]);
-    let roll = row[cRoll];
-    // Divider and footer rows ("BATCH B", "Class avg") have no roll and no marks.
-    if (isBlank(roll) && q.every(isBlank)) continue;
-    const label = `${roll ?? '?'} ${name}`;
-    const review = (reason) => out.review.push({ row_label: label, reason, raw: row });
-
-    if (isBlank(roll)) {
-      const hits = students.filter((s) => namesMatch(s.name, name));
-      if (hits.length !== 1) { review('No roll number and the name is not a unique match'); continue; }
-      roll = hits[0].roll_no;
-      out.warnings.push(`${name}: roll number was missing, matched by name to ${roll}`);
+    const row = { label: `${roll || 'No roll no.'} ${name}`, raw, cells, total: raw[at.total] };
+    if (roll) {
+      if (onList.has(Number(roll))) row.roll = Number(roll);
+      else row.problem = 'This roll number is not in the student list.';
+    } else {
+      const matches = students.filter((s) => namesMatch(s.name, name));
+      if (matches.length === 1) {
+        row.roll = matches[0].roll_no;
+        row.note = `${name}: no roll number in the file, matched by name to roll ${row.roll}.`;
+      } else row.problem = 'No roll number, and the name does not point to exactly one student.';
     }
-    roll = Number(roll);
-    if (!byRoll.has(roll)) { review('Roll number is not in the student list'); continue; }
-    if (!rowsByRoll.has(roll)) rowsByRoll.set(roll, []);
-    rowsByRoll.get(roll).push({ row, q, label, review });
+    rows.push(row);
   }
-
-  for (const [roll, list] of rowsByRoll) {
-    out.seen.add(roll);
-    if (list.length > 1) {
-      list.forEach((r) => r.review('Same roll number appears more than once with different marks'));
-      continue;
-    }
-    const { row, q, review } = list[0];
-    if (q.some(isAbsent)) { out.absences.push(roll); continue; }
-    if (q.every(isBlank)) { review('Row is blank: absent, or marks not entered yet?'); continue; }
-
-    const cells = q.map(readCell);
-    if (cells.some((c) => c.bad)) { review('A mark could not be read'); continue; }
-    if (cells.some((c) => c.value < 0 || c.value > 10)) { review('A question mark is above 10'); continue; }
-    const sum = cells.reduce((a, c) => a + c.value, 0);
-    const teacherTotal = Number(row[cTotal]);
-    // We only accept our reading of an odd cell if it agrees with the teacher's total.
-    if (cells.some((c) => c.odd) && sum !== teacherTotal) { review('Unusual cell and the total does not confirm it'); continue; }
-    if (sum !== teacherTotal)
-      out.warnings.push(`Roll ${roll}: teacher's total says ${row[cTotal]}, the questions add up to ${sum}. Using ${sum}.`);
-    cells.forEach((c, i) => out.entries.push({ roll_no: roll, component: `q${i + 1}`, value: c.value }));
-  }
-  return out;
+  return judge('physics', rows, students);
 }
 
-// ---------- Chemistry (CSV): NAME, SEC, PART A /20, PART B /30, TOT ----------
-// Columns are found by header text because the corrected file swaps them.
-
+// Chemistry (CSV): NAME | SEC | PART A /20 | PART B /30 | TOT. No roll numbers, so students are found by name.
 export function parseChemistry(buffer, students) {
-  const grid = parse(buffer, { bom: true, skip_empty_lines: true });
-  const head = grid[0].map((h) => h.trim().toUpperCase());
-  const col = (text) => head.findIndex((h) => h.startsWith(text));
-  const cName = col('NAME'), cSec = col('SEC'), cA = col('PART A'), cB = col('PART B'), cTot = col('TOT');
-  if ([cName, cA, cB].includes(-1)) throw new Error('Chemistry file needs NAME, PART A and PART B columns');
+  const [header, ...lines] = parse(buffer, { bom: true, skip_empty_lines: true });
+  const at = findColumns(header, { name: 'name', section: 'sec', part_a: 'part a', part_b: 'part b', total: 'tot' });
+  const parts = Object.keys(SUBJECTS.chemistry.parts);
 
-  const out = { entries: [], absences: [], review: [], warnings: [], seen: new Set() };
-  const rows = grid.slice(1).map((r) => ({
-    r, name: r[cName].trim(), sec: (r[cSec] ?? '').trim().toUpperCase(),
-  }));
+  const rows = lines.map((raw) => {
+    const name = text(raw[at.name]);
+    const section = text(raw[at.section]).toUpperCase();
+    // Who could this row be? A matching name, in the same section when the file gives one.
+    const candidates = students.filter((s) => namesMatch(s.name, name) && (!section || s.batch === section));
+    return { label: name, raw, cells: pick(raw, at, parts), total: raw[at.total], candidates };
+  });
 
-  // Who could each row be? Same name (loosely) and same section if one is given.
-  for (const x of rows)
-    x.candidates = students.filter((s) => namesMatch(s.name, x.name) && (!x.sec || s.batch === x.sec));
-  // Pass 1: rows with exactly one possible student.
+  // First, rows that can only be one student.
   const taken = new Set();
-  for (const x of rows) if (x.candidates.length === 1) { x.roll = x.candidates[0].roll_no; taken.add(x.roll); }
-  // Pass 2: if all but one candidate is already taken, it must be the remaining one.
-  for (const x of rows) {
-    if (x.roll) continue;
-    const left = x.candidates.filter((s) => !taken.has(s.roll_no));
-    if (x.candidates.length > 1 && left.length === 1) {
-      x.roll = left[0].roll_no; taken.add(x.roll);
-      out.warnings.push(`"${x.name}" (section blank) matched to roll ${x.roll} because the other student with that name already has a row`);
-    }
+  for (const row of rows) {
+    if (row.candidates.length === 1) taken.add((row.roll = row.candidates[0].roll_no));
   }
-
-  for (const x of rows) {
-    const review = (reason) => out.review.push({ row_label: x.name, reason, raw: x.r });
-    if (!x.roll) {
-      review(x.candidates.length ? `Name could be any of: ${x.candidates.map((s) => `${s.roll_no} ${s.name}`).join(', ')}` : 'Name is not in the student list');
-      continue;
-    }
-    out.seen.add(x.roll);
-    const a = x.r[cA], b = x.r[cB];
-    if (isAbsent(a) || isAbsent(b)) { out.absences.push(x.roll); continue; }
-    const na = Number(a), nb = Number(b);
-    if (isBlank(a) || isBlank(b) || Number.isNaN(na) || Number.isNaN(nb)) { review('A mark is missing or not a number'); continue; }
-    if (na < 0 || na > 20 || nb < 0 || nb > 30) { review('A mark is above the maximum for its part (A is /20, B is /30)'); continue; }
-    if (cTot !== -1 && Number(x.r[cTot]) !== na + nb)
-      out.warnings.push(`${x.name}: teacher's total says ${x.r[cTot]}, the parts add up to ${na + nb}. Using ${na + nb}.`);
-    out.entries.push({ roll_no: x.roll, component: 'part_a', value: na });
-    out.entries.push({ roll_no: x.roll, component: 'part_b', value: nb });
+  // Then rows with several candidates where all but one already have their own row.
+  for (const row of rows) {
+    if (row.roll) continue;
+    const free = row.candidates.filter((s) => !taken.has(s.roll_no));
+    if (free.length === 1) {
+      taken.add((row.roll = free[0].roll_no));
+      row.note = `"${row.label}" could be more than one student; matched to roll ${row.roll} because the others already have a row.`;
+    } else if (row.candidates.length) {
+      row.problem = `This could be any of: ${row.candidates.map((s) => `${s.roll_no} ${s.name}`).join(', ')}.`;
+    } else row.problem = 'This name is not in the student list.';
   }
-  return out;
+  return judge('chemistry', rows, students);
 }

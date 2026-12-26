@@ -1,47 +1,42 @@
-// Matching a messy name from a teacher's file to the official student list.
+// Decides whether a name written by a teacher is the same person as a name on the student list.
 
 const ALIASES = { md: 'mohammed', mohd: 'mohammed' };
 
-export function tokens(name) {
+// "Reddy, Pranav" -> ['reddy', 'pranav'];  "Md. Faizan" -> ['mohammed', 'faizan']
+function words(name) {
   return String(name)
     .toLowerCase()
-    .replace(/[^a-z\s]/g, ' ') // drops commas and dots: "Reddy, Pranav" / "Md."
+    .replace(/[^a-z\s]/g, ' ')
     .split(/\s+/)
     .filter(Boolean)
-    .map((t) => ALIASES[t] || t);
+    .map((word) => ALIASES[word] ?? word);
 }
 
-function editDistance(a, b) {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++)
-    for (let j = 1; j <= b.length; j++)
-      d[i][j] = Math.min(
-        d[i - 1][j] + 1,
-        d[i][j - 1] + 1,
-        d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
-      );
-  return d[a.length][b.length];
+// True when a and b are equal or differ by one inserted, removed or changed letter.
+function withinOneEdit(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  const rest = (s, skip) => s.slice(i + skip);
+  return [[1, 1], [1, 0], [0, 1]].some(([sa, sb]) => rest(a, sa) === rest(b, sb));
 }
 
-// Two words are "the same word" if equal, or one is an initial of the other
-// ("I" ~ "Iyer"), or they differ by one letter ("Bhatt" ~ "Bhat").
+// Equal, or one is the initial of the other ("I" / "Iyer"), or one typo apart ("Bhatt" / "Bhat").
 function sameWord(a, b) {
   if (a === b) return true;
-  if (a.length === 1) return b.startsWith(a);
-  if (b.length === 1) return a.startsWith(b);
-  return Math.min(a.length, b.length) >= 4 && editDistance(a, b) <= 1;
+  if (a.length === 1 || b.length === 1) return a[0] === b[0];
+  return Math.min(a.length, b.length) >= 4 && withinOneEdit(a, b);
 }
 
-// Word order is ignored ("R Vignesh" ~ "Vignesh R").
+// Word order does not matter ("R Vignesh" / "Vignesh R"), but every word must find a partner.
 export function namesMatch(a, b) {
-  const ta = tokens(a);
-  const left = tokens(b);
-  if (ta.length !== left.length) return false;
-  for (const word of ta) {
-    const i = left.findIndex((w) => sameWord(word, w));
+  const left = words(b);
+  const wanted = words(a);
+  if (wanted.length !== left.length) return false;
+  return wanted.every((word) => {
+    const i = left.findIndex((other) => sameWord(word, other));
     if (i === -1) return false;
     left.splice(i, 1);
-  }
-  return true;
+    return true;
+  });
 }

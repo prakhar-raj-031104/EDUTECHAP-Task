@@ -1,53 +1,54 @@
-// Writes a parsed file into the database. Safe to run twice with the same file:
-// unchanged marks are skipped, changed marks are updated and logged.
+// Saves one subject's parsed file. Uploading the same file twice changes nothing:
+// marks are compared with what is stored, and only real differences are written and logged.
 
-const same = (a, b) => Number(a) === Number(b);
+export async function saveSubject(db, subject, parsed, { who, source }) {
+  // One upload per subject at a time. The lock is released when the transaction ends.
+  await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [subject]);
 
-export async function saveSubject(db, subject, parsed, { who, source, students }) {
-  const summary = { added: 0, changed: 0, unchanged: 0, absent: parsed.absences.length };
-  const log = (roll, component, oldV, newV) =>
-    db.query(
-      `INSERT INTO audit_log (who, source, roll_no, subject, component, old_value, new_value)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [who, source, roll, subject, component, oldV, newV]
-    );
+  const stored = await db.query('SELECT roll_no, component, value FROM marks WHERE subject = $1', [subject]);
+  const oldMark = new Map(stored.rows.map((m) => [`${m.roll_no}|${m.component}`, Number(m.value)]));
+  const absentRows = await db.query('SELECT roll_no FROM absences WHERE subject = $1', [subject]);
+  const wasAbsent = new Set(absentRows.rows.map((a) => a.roll_no));
+  const hadMarks = new Set(stored.rows.map((m) => m.roll_no));
 
-  for (const e of parsed.entries) {
-    const key = [e.roll_no, subject, e.component];
-    const was = await db.query(
-      'SELECT value FROM marks WHERE roll_no=$1 AND subject=$2 AND component=$3 FOR UPDATE', key);
-    if (was.rows.length && same(was.rows[0].value, e.value)) { summary.unchanged++; continue; }
-    await db.query(
-      `INSERT INTO marks (roll_no, subject, component, value) VALUES ($1,$2,$3,$4)
-       ON CONFLICT (roll_no, subject, component) DO UPDATE SET value=$4, updated_at=now()`,
-      [...key, e.value]);
-    await log(e.roll_no, e.component, was.rows[0]?.value ?? null, String(e.value));
-    was.rows.length ? summary.changed++ : summary.added++;
-    // Marks arriving means the student is not absent after all.
-    const gone = await db.query('DELETE FROM absences WHERE roll_no=$1 AND subject=$2', [e.roll_no, subject]);
-    if (gone.rowCount) await log(e.roll_no, 'attendance', 'absent', 'present');
-  }
+  const toWrite = parsed.entries.filter((e) => oldMark.get(`${e.roll_no}|${e.component}`) !== e.value);
+  const nowPresent = [...new Set(parsed.entries.map((e) => e.roll_no))].filter((roll) => wasAbsent.has(roll));
+  const nowAbsent = parsed.absences.filter((roll) => !wasAbsent.has(roll));
 
-  for (const roll of parsed.absences) {
-    const ins = await db.query(
-      'INSERT INTO absences (roll_no, subject) VALUES ($1,$2) ON CONFLICT DO NOTHING', [roll, subject]);
-    if (ins.rowCount) {
-      await db.query('DELETE FROM marks WHERE roll_no=$1 AND subject=$2', [roll, subject]);
-      await log(roll, 'attendance', null, 'absent');
-    }
-  }
+  const changes = [
+    ...toWrite.map((e) => [e.roll_no, e.component, oldMark.get(`${e.roll_no}|${e.component}`) ?? null, e.value]),
+    ...nowPresent.map((roll) => [roll, 'attendance', 'absent', 'present']),
+    ...nowAbsent.map((roll) => [roll, 'attendance', hadMarks.has(roll) ? 'present' : null, 'absent']),
+  ];
+  const column = (rows, i) => rows.map((row) => (row[i] === null ? null : String(row[i])));
 
-  // The review list for a subject always reflects the latest file.
-  await db.query('DELETE FROM review_items WHERE subject=$1', [subject]);
-  for (const r of parsed.review)
-    await db.query(
-      'INSERT INTO review_items (subject, source, row_label, reason, raw) VALUES ($1,$2,$3,$4,$5)',
-      [subject, source, r.row_label, r.reason, JSON.stringify(r.raw)]);
+  await db.query(
+    `INSERT INTO marks (roll_no, subject, component, value)
+     SELECT roll_no, $1, component, value FROM unnest($2::int[], $3::text[], $4::numeric[]) AS t(roll_no, component, value)
+     ON CONFLICT (roll_no, subject, component) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [subject, toWrite.map((e) => e.roll_no), toWrite.map((e) => e.component), toWrite.map((e) => e.value)]);
+  await db.query('DELETE FROM absences WHERE subject = $1 AND roll_no = ANY($2::int[])', [subject, nowPresent]);
+  await db.query('INSERT INTO absences (roll_no, subject) SELECT unnest($2::int[]), $1', [subject, nowAbsent]);
+  await db.query('DELETE FROM marks WHERE subject = $1 AND roll_no = ANY($2::int[])', [subject, nowAbsent]);
+  await db.query(
+    `INSERT INTO audit_log (who, source, subject, roll_no, component, old_value, new_value)
+     SELECT $1, $2, $3, * FROM unnest($4::int[], $5::text[], $6::text[], $7::text[])`,
+    [who, source, subject, ...[0, 1, 2, 3].map((i) => column(changes, i))]);
 
-  // Students with nothing in this file keep whatever they had. We never delete.
-  const missing = students.filter((s) => !parsed.seen.has(s.roll_no));
-  const warnings = [...parsed.warnings];
-  if (missing.length)
-    warnings.push(`Not in this file (existing marks kept as they were): ${missing.map((s) => `${s.roll_no} ${s.name}`).join(', ')}`);
-  return { ...summary, needs_review: parsed.review.length, warnings };
+  // The review list always describes the latest file of this subject.
+  await db.query('DELETE FROM review_items WHERE subject = $1', [subject]);
+  await db.query(
+    `INSERT INTO review_items (subject, source, row_label, reason, raw)
+     SELECT $1, $2, row_label, reason, raw::jsonb FROM unnest($3::text[], $4::text[], $5::text[]) AS t(row_label, reason, raw)`,
+    [subject, source, parsed.review.map((r) => r.row_label), parsed.review.map((r) => r.reason), parsed.review.map((r) => JSON.stringify(r.raw))]);
+
+  const added = toWrite.filter((e) => !oldMark.has(`${e.roll_no}|${e.component}`)).length;
+  return {
+    added,
+    changed: toWrite.length - added,
+    unchanged: parsed.entries.length - toWrite.length,
+    absent: parsed.absences.length,
+    needs_review: parsed.review.length,
+    warnings: parsed.warnings,
+  };
 }

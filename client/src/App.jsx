@@ -16,7 +16,7 @@ function ReviewList({ review, mayChange, onEdit, onDismiss }) {
           <div>
             <p className="review-who"><span className={`subject-tag ${item.subject}`}>{title(item.subject)}</span> {item.row_label}</p>
             <p className="review-why">{item.reason}</p>
-            <p className="file-row"><span>In the file</span> {item.raw.filter((cell) => cell !== null && cell !== '').join('  ·  ')}</p>
+            <p className="file-row"><span>{item.source === 'register photo' ? 'In the photo' : 'In the file'}</span> {item.raw.filter((cell) => cell !== null && cell !== '').join('  ·  ')}</p>
           </div>
           {mayChange(item.subject) && (
             <div className="row">

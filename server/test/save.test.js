@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { after, before, test } from 'node:test';
 import pg from 'pg';
 import { parseChemistry, parseStudents } from '../src/importers.js';
-import { saveEdit, saveEdits, saveUpload } from '../src/save.js';
+import { reportRegisterProblems, saveEdit, saveEdits, saveUpload } from '../src/save.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const file = (name) => fs.readFileSync(new URL(`../../sample-data/${name}`, import.meta.url));
@@ -79,5 +79,32 @@ test('stored marks', { skip: !url && 'TEST_DATABASE_URL is not set' }, async (t)
     assert.deepEqual(await stored(db, 114), { absent: true, marks: {}, version: 3 });
     const { rows } = await db.query("SELECT new_value FROM audit_log WHERE roll_no = 114 AND subject = 'chemistry' AND component = 'attendance' ORDER BY id");
     assert.deepEqual(rows.map((r) => r.new_value), ['absent', 'present', 'absent']);
+  });
+
+  await t.test('what a register photo leaves unclear is reported in the review list', async () => {
+    const students = (await db.query('SELECT roll_no, name FROM students')).rows;
+    const check = {
+      problems: [
+        { roll_no: 101, read: '99', why: 'The mark is out of 40.' }, // already has Maths marks: not reported
+        { roll_no: 132, read: '45', why: 'The mark is out of 40.' },
+        { roll_no: 126, read: '28', why: 'This roll number is written more than once.' },
+        { roll_no: 126, read: '19', why: 'This roll number is written more than once.' },
+        { roll_no: 141, read: '20', why: 'This roll number is not in the student list.' },
+      ],
+      missing: [127],
+    };
+    const open = async () => (await db.query("SELECT roll_no, row_label, reason, raw FROM review_items WHERE subject = 'maths' AND NOT dismissed ORDER BY row_label")).rows;
+    assert.equal(await reportRegisterProblems(db, 'maths', check, students), 4);
+    await reportRegisterProblems(db, 'maths', check, students); // reading the photo again adds nothing
+    const items = await open();
+    assert.deepEqual(items.map((i) => [i.roll_no, i.reason]), [
+      [126, 'This roll number is written more than once.'],
+      [127, 'The register photo has no row for this student.'],
+      [132, 'The mark is out of 40.'],
+      [null, 'This roll number is not in the student list.'],
+    ]);
+    assert.deepEqual(items[0].raw, ['Roll 126: 28', 'Roll 126: 19']);
+    await saveEdit(db, 'maths', 132, { marks: { marks: 35 }, version: 0 }, 'Maths sir');
+    assert.equal((await open()).some((i) => i.roll_no === 132), false, 'entering the mark closes the question');
   });
 });

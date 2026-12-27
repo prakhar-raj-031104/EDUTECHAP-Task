@@ -43,12 +43,13 @@ export default function RegisterEntry({ subject, rules, students, onSaved }) {
     try {
       const form = new FormData();
       form.append('file', photo.file);
-      const { suggestions, problems, missing } = await api(`/register/${subject}/read`, { method: 'POST', form });
+      const { suggestions, problems, missing, reported } = await api(`/register/${subject}/read`, { method: 'POST', form });
       // Only fill boxes that are empty: marks already saved or typed are never replaced.
       const empty = new Set(students.filter((s) => value(s).trim() === '').map((s) => s.roll_no));
       const fill = suggestions.filter((s) => empty.has(s.roll_no));
       setTyped((now) => ({ ...now, ...Object.fromEntries(fill.map((s) => [s.roll_no, String(s.value)])) }));
-      setReading({ filled: new Set(fill.map((s) => s.roll_no)), problems, missing });
+      setReading({ filled: new Set(fill.map((s) => s.roll_no)), problems, missing, reported });
+      await onSaved(); // the review list has changed
     } catch (err) {
       setError(err.message);
     } finally {
@@ -95,6 +96,7 @@ export default function RegisterEntry({ subject, rules, students, onSaved }) {
             {reading.problems.length > 0 && <p>{reading.problems.length} {reading.problems.length === 1 ? 'entry was' : 'entries were'} left empty because the app was not sure. The reason is shown beside each.</p>}
             {offList.map((p) => <p key={`${p.roll_no}-${p.read}`}>Roll {p.roll_no} (“{p.read}”): {p.why}</p>)}
             {reading.missing.length > 0 && <p>Not found in the photo: roll {reading.missing.join(', ')}.</p>}
+            {reading.reported > 0 && <p>{reading.reported} {reading.reported === 1 ? 'question is' : 'questions are'} now listed under “Needs review” until someone enters the mark.</p>}
           </div>
         )}
         {photo

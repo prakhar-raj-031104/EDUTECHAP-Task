@@ -109,3 +109,33 @@ export async function saveEdits(db, subject, edits, who) {
     }
   }
 }
+
+// Records what could not be read from a register photo in the review list, so the subject's
+// teacher and the owner see it there until someone enters the mark or dismisses the row.
+// check: the result of checkRegister. Students who already have marks are not reported.
+export async function reportRegisterProblems(db, subject, check, students) {
+  const source = 'register photo';
+  const names = new Map(students.map((s) => [s.roll_no, s.name]));
+  const done = new Set((await db.query('SELECT roll_no FROM scores WHERE subject = $1', [subject])).rows.map((r) => r.roll_no));
+
+  const items = new Map(); // one item per roll number and reason
+  const add = (roll, reason, read) => {
+    if (done.has(roll)) return;
+    const key = `${roll}|${reason}`;
+    const item = items.get(key) ?? { roll_no: names.has(roll) ? roll : null, row_label: names.has(roll) ? `${roll} ${names.get(roll)}` : `Roll ${roll}`, reason, raw: [] };
+    if (read !== undefined) item.raw.push(`Roll ${roll}: ${read}`);
+    items.set(key, item);
+  };
+  for (const p of check.problems) add(p.roll_no, p.why, p.read);
+  for (const roll of check.missing) add(roll, 'The register photo has no row for this student.');
+
+  const list = [...items.values()];
+  await db.query('DELETE FROM review_items WHERE subject = $1 AND source = $2 AND NOT dismissed', [subject, source]);
+  await db.query(
+    `INSERT INTO review_items (subject, source, roll_no, row_label, reason, raw)
+     SELECT $1, $2, roll_no, row_label, reason, raw::jsonb
+     FROM unnest($3::int[], $4::text[], $5::text[], $6::text[]) AS t(roll_no, row_label, reason, raw)
+     ON CONFLICT (subject, row_label, reason) DO NOTHING`,
+    [subject, source, list.map((r) => r.roll_no), list.map((r) => r.row_label), list.map((r) => r.reason), list.map((r) => JSON.stringify(r.raw))]);
+  return list.length;
+}

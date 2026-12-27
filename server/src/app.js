@@ -10,7 +10,7 @@ import { UserError } from './errors.js';
 import { parseChemistry, parsePhysics, parseStudents } from './importers.js';
 import { passwordMatches } from './passwords.js';
 import { forParent, getResults, getResultsForParents } from './results.js';
-import { saveEdit, saveEdits, saveUpload } from './save.js';
+import { reportRegisterProblems, saveEdit, saveEdits, saveUpload } from './save.js';
 
 const app = express();
 app.set('trust proxy', 1); // the host puts one proxy in front of us; needed to see the real client address
@@ -111,14 +111,17 @@ app.put('/api/scores/:subject/:rollNo', route(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// Reads a photo of a paper register and suggests marks. It saves nothing.
+// Reads a photo of a paper register and suggests marks. No mark is saved here;
+// what could not be read is recorded in the review list.
 app.post('/api/register/:subject/read', upload, route(async (req, res) => {
   const subject = subjectFrom(req);
   mustTeach(req.user, subject);
   if (!req.file) throw new UserError('Choose a photo of the register.');
-  const students = (await pool.query('SELECT roll_no FROM students')).rows;
+  const students = (await pool.query('SELECT roll_no, name FROM students')).rows;
   const rows = await readPhoto(req.file.buffer, req.file.mimetype);
-  res.json(checkRegister(rows, students, Object.values(SUBJECTS[subject].parts)[0]));
+  const check = checkRegister(rows, students, Object.values(SUBJECTS[subject].parts)[0]);
+  const reported = await inTransaction((db) => reportRegisterProblems(db, subject, check, students));
+  res.json({ ...check, reported });
 }));
 
 app.put('/api/scores/:subject', route(async (req, res) => {

@@ -37,6 +37,6 @@ What I expect to break first with 300 parents at 9 PM: database connections, whi
 
 ## Where I used AI
 
-Claude Code analysed the brief and the files and wrote the code, the tests and the first draft of this file. The app itself uses Gemini to read the register photo; plain text recognition was tried first and misread three marks without warning.
+I chose the stack (React, Node, PostgreSQL) and decided what to build and in what order. I used Claude Code first to analyse the brief and the five files, and then feature by feature to write the code and tests: the importers, the review list, safe re-uploads, the edit conflict check, the parent links, and the work on speed (one round trip for the staff screen, a smaller download for parents, the 5-second limit below). The app itself uses Gemini to read the register photo; plain text recognition was tried first and misread three marks without warning.
 
 One place it got something wrong: it first kept results in the server's memory "until marks change". On a host that runs several copies, a correction clears only one copy, so parents could see old marks from the others. It was replaced with the 5-second limit.

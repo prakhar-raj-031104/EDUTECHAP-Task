@@ -77,9 +77,9 @@ test('register photo: only clear, possible marks are suggested', async () => {
   const result = checkRegister([
     read(101, '16'), read(102, '32.5'), read(103, 'Ab'),
     read(104, '27', true, 'another mark is crossed out'), read(105, '45'),
-    read(106, '28'), read(106, '19'), read(141, '20'),
+    read(106, '28'), read(106, '19'), read(107, '30'), read(141, '20'),
   ], students, 40);
-  assert.deepEqual(result.suggestions, [{ roll_no: 101, value: 16 }, { roll_no: 102, value: 32.5 }, { roll_no: 103, value: 'ab' }]);
+  assert.deepEqual(result.suggestions, [{ roll_no: 101, value: 16 }, { roll_no: 102, value: 32.5 }, { roll_no: 103, value: 'ab' }, { roll_no: 107, value: 30 }]);
   assert.deepEqual(result.problems.map((p) => [p.roll_no, p.read, p.why]), [
     [104, '27', 'Not clear in the photo: another mark is crossed out.'],
     [105, '45', 'The mark is out of 40.'],
@@ -87,7 +87,7 @@ test('register photo: only clear, possible marks are suggested', async () => {
     [106, '19', 'This roll number is written more than once.'],
     [141, '20', 'This roll number is not in the student list.'],
   ]);
-  assert.deepEqual(result.missing, [107, 108]);
+  assert.deepEqual(result.missing, [108]);
 });
 
 test('register photo: a roll number repeated in place of the next one is renumbered, with a note', async () => {

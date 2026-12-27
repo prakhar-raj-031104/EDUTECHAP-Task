@@ -70,14 +70,15 @@ export function checkRegister(rows, students, max) {
   for (const row of rows) {
     const read = String(row.written ?? '').trim();
     const problem = (why) => problems.push({ roll_no: row.roll_no, read, why });
+    const suggest = (value) => suggestions.push({ roll_no: row.roll_no, value, ...(row.assumed && { note: row.assumed }) });
     const number = Number(read.replace('½', '.5'));
     if (!onList.has(row.roll_no)) problem('This roll number is not in the student list.');
     else if (times.get(row.roll_no) > 1) problem('This roll number is written more than once.');
     else if (row.unclear) problem(row.note ? `Not clear in the photo: ${row.note}.` : 'Not clear in the photo.');
-    else if (/^ab(sent)?$/i.test(read)) suggestions.push({ roll_no: row.roll_no, value: 'ab', note: row.assumed });
+    else if (/^ab(sent)?$/i.test(read)) suggest('ab');
     else if (read === '' || !Number.isFinite(number)) problem('This is not a mark.');
     else if (number < 0 || number > max) problem(`The mark is out of ${max}.`);
-    else suggestions.push({ roll_no: row.roll_no, value: number, note: row.assumed });
+    else suggest(number);
   }
   const missing = [...onList].filter((roll) => !times.has(roll)).sort((a, b) => a - b);
   return { suggestions, problems, missing };

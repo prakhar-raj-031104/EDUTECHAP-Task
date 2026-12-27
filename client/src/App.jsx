@@ -6,34 +6,34 @@ import Score from './Score.jsx';
 import UploadBox from './UploadBox.jsx';
 
 function ResultsTable({ students, subjects, outOf, mayChange, onEdit }) {
-  if (!students.length) return <p className="muted">No students yet. The owner starts in “Upload marks”.</p>;
+  if (!students.length) return <p className="sheet empty">No students yet. The owner uploads the student list in “Upload marks”.</p>;
   return (
-    <table>
-      <thead><tr><th>Roll</th><th>Name</th><th>Batch</th>{subjects.map((s) => <th key={s}>{title(s)}</th>)}<th>Total</th><th>Rank</th><th>Parent link</th></tr></thead>
+    <div className="sheet"><table>
+      <thead><tr><th>Roll</th><th>Name</th><th>Batch</th>{subjects.map((s) => <th key={s}>{title(s)}</th>)}<th className="num">Total</th><th className="num">Rank</th><th>Parent link</th></tr></thead>
       <tbody>
         {students.map((student) => (
           <tr key={student.roll_no}>
-            <td>{student.roll_no}</td><td>{student.name}</td><td>{student.batch}</td>
+            <td>{student.roll_no}</td><td className="name">{student.name}</td><td>{student.batch}</td>
             {subjects.map((subject) => (
               <td key={subject}>
                 <Score result={student.subjects[subject]} outOf={outOf} />
-                {mayChange(subject) && <button className="link" onClick={() => onEdit(student.roll_no, subject)}>Edit</button>}
+                {mayChange(subject) && <button className="quiet" aria-label={`Edit ${title(subject)} marks of ${student.name}`} onClick={() => onEdit(student.roll_no, subject)}>Edit</button>}
               </td>
             ))}
-            <td>{student.total ?? '—'}</td><td>{student.rank ?? '—'}</td>
+            <td className="num">{student.total ?? '—'}</td><td className="num">{student.rank ?? '—'}</td>
             <td><a href={`/r/${student.token}`} target="_blank" rel="noreferrer">Open</a></td>
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
 function ReviewTable({ review, mayChange, onEdit, onDismiss }) {
-  if (!review.length) return <p className="muted">Nothing needs review.</p>;
+  if (!review.length) return <p className="sheet empty">Nothing needs review. Every row of the uploaded files was saved.</p>;
   return (
-    <table>
-      <thead><tr><th>Subject</th><th>Row in the file</th><th>Why it was not saved</th><th>What the file says</th><th /></tr></thead>
+    <div className="sheet"><table>
+      <thead><tr><th>Subject</th><th>Row in the file</th><th>Why it was not saved</th><th>What the file says</th><th><span className="muted">Decide</span></th></tr></thead>
       <tbody>
         {review.map((item) => (
           <tr key={item.id}>
@@ -41,21 +41,21 @@ function ReviewTable({ review, mayChange, onEdit, onDismiss }) {
             <td className="muted">{item.raw.filter((cell) => cell !== null && cell !== '').join(' | ')}</td>
             <td>{mayChange(item.subject) && (
               <span className="row">
-                {item.roll_no && <button onClick={() => onEdit(item.roll_no, item.subject)}>Enter marks</button>}
+                {item.roll_no && <button className="primary" onClick={() => onEdit(item.roll_no, item.subject)}>Enter marks</button>}
                 <button onClick={() => onDismiss(item)}>Dismiss</button>
               </span>
             )}</td>
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
 function ChangeLog({ audit }) {
-  if (!audit.length) return <p className="muted">No changes yet.</p>;
+  if (!audit.length) return <p className="sheet empty">No changes yet. Every upload and correction will be listed here.</p>;
   return (
-    <table>
+    <div className="sheet"><table>
       <thead><tr><th>When</th><th>Who</th><th>How</th><th>Roll</th><th>Subject</th><th>Part</th><th>Old</th><th>New</th></tr></thead>
       <tbody>
         {audit.map((a) => (
@@ -65,7 +65,7 @@ function ChangeLog({ audit }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
@@ -94,26 +94,34 @@ export default function App() {
   const change = (action) => action().then(load, (err) => setError(err.message));
 
   if (session === null) return <Login onLoggedIn={load} />;
-  if (!session || !data) return <main>{error ? <p className="error" role="alert">{error} <button onClick={load}>Try again</button></p> : <p>Loading…</p>}</main>;
+  if (!session || !data) return <main className="page">{error ? <p className="error" role="alert">{error} <button onClick={load}>Try again</button></p> : <p className="muted">Loading…</p>}</main>;
 
   const { user, subjects, out_of: outOf } = session;
   const isOwner = user.role === 'owner';
   const mayChange = (subject) => isOwner || user.subject === subject;
   const edit = (rollNo, subject) => setEditing({ rollNo, subject });
-  const tabs = { results: 'Results', upload: 'Upload marks', review: `Needs review (${data.review.length})`, audit: 'Change log' };
+  const tabs = { results: 'Results', upload: 'Upload marks', review: 'Needs review', audit: 'Change log' };
   const uploadable = ['physics', 'chemistry'].filter(mayChange);
 
   return (
-    <main>
-      <header className="row spread">
-        <h1>Test results</h1>
-        <span>{user.name} <button onClick={() => change(() => api('/logout', { method: 'POST' }))}>Log out</button></span>
+    <>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <h1>Test results</h1>
+          <div className="who">
+            <span>{user.name}</span>
+            <button onClick={() => change(() => api('/logout', { method: 'POST' }))}>Log out</button>
+          </div>
+        </div>
       </header>
-      <nav className="row">
+      <main className="page">
+      <div className="tabs" role="tablist">
         {Object.entries(tabs).map(([key, text]) => (
-          <button key={key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{text}</button>
+          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
+            {text}{key === 'review' && data.review.length > 0 && <span className="count">{data.review.length}</span>}
+          </button>
         ))}
-      </nav>
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
 
       {tab === 'results' && <ResultsTable students={data.students} subjects={Object.keys(subjects)} outOf={outOf} mayChange={mayChange} onEdit={edit} />}
@@ -132,12 +140,13 @@ export default function App() {
 
       {editing && (
         <EditScore
-          student={data.students.find((s) => s.roll_no === editing.rollNo)} subject={editing.subject} parts={subjects[editing.subject].parts}
+          student={data.students.find((s) => s.roll_no === editing.rollNo)} subject={editing.subject} rules={subjects[editing.subject]}
           onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); load(); }}
           onConflict={(message) => { setEditing(null); load().then(() => setError(message)); }}
         />
       )}
-    </main>
+      </main>
+    </>
   );
 }

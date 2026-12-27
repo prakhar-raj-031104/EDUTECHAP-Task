@@ -21,15 +21,15 @@ export default function Login({ onLoggedIn }) {
   }
 
   return (
-    <main className="narrow">
+    <main className="login">
       <h1>Staff login</h1>
-      <form onSubmit={submit} className="card stack">
-        <label>Username <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required /></label>
-        <label>Password <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+      <form onSubmit={submit} className="panel stack">
+        <label>Username <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required /></label>
+        <label>Password <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="on" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
+        <button className="primary" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
       </form>
-      <p className="muted">Parents do not need to log in. Please use the link sent to you by the institute.</p>
+      <p className="muted">Parents do not log in. Please open the link the institute sent you.</p>
     </main>
   );
 }

@@ -1,25 +1,114 @@
-body { font-family: system-ui, sans-serif; margin: 0; color: #1c2430; background: #f6f7f9; }
-main { max-width: 1100px; margin: 0 auto; padding: 16px; }
-main.narrow { max-width: 420px; }
-h1 { font-size: 22px; }
+/* The look comes from a school mark register: ink blue on ruled paper, one red margin line. */
+:root {
+  --ink: #1b2a5c;        /* register ink: headings, primary actions */
+  --ink-soft: #4a5680;   /* secondary text */
+  --paper: #ffffff;
+  --desk: #eef1f7;       /* page background */
+  --rule: #d5dbea;       /* ruled lines between rows */
+  --margin: #d0343f;     /* the register's red margin line; also errors */
+  --absent-bg: #fff1d6;
+  --absent: #8a5200;
+  --pending-bg: #e7eaf2;
+  --radius: 6px;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--desk); color: #141b33; font: 400 16px/1.5 Mukta, system-ui, sans-serif; }
+h1, h2 { color: var(--ink); line-height: 1.2; margin: 0; }
+h1 { font-size: 1.5rem; font-weight: 800; }
+p { margin: 0.5rem 0; }
+a { color: var(--ink); }
+:focus-visible { outline: 3px solid #f2b705; outline-offset: 2px; }
+
+/* ---- Layout ---- */
+.topbar { background: var(--ink); color: #fff; }
+.topbar-inner, .page { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+.topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; }
+.topbar h1 { color: #fff; font-size: 1.15rem; font-weight: 600; }
+.topbar .who { display: flex; align-items: center; gap: 12px; font-size: 0.95rem; }
+.page { padding-top: 20px; padding-bottom: 48px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.spread { justify-content: space-between; }
-.stack { display: flex; flex-direction: column; gap: 12px; }
-.stack label { display: flex; flex-direction: column; gap: 4px; }
-.stack label.row { flex-direction: row; }
-nav { margin-bottom: 16px; }
-button { padding: 8px 12px; border: 1px solid #c9ced6; background: #fff; border-radius: 6px; cursor: pointer; font: inherit; }
-button.on { background: #1f3a8a; color: #fff; border-color: #1f3a8a; }
-button.link { border: 0; background: none; color: #1f3a8a; padding: 0 0 0 8px; text-decoration: underline; }
-button:disabled { opacity: 0.6; cursor: default; }
-table { width: 100%; border-collapse: collapse; background: #fff; }
-th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e6e8ec; font-size: 14px; }
-input { padding: 8px; border: 1px solid #c9ced6; border-radius: 6px; font: inherit; }
-.card { background: #fff; border: 1px solid #e6e8ec; border-radius: 8px; padding: 16px; margin: 12px 0; }
-.overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); display: grid; place-items: center; padding: 16px; }
-.dialog { width: 100%; max-width: 340px; }
-.muted { color: #5b6573; font-size: 13px; }
-.error { color: #b42318; }
-.tag { padding: 2px 8px; border-radius: 10px; font-size: 12px; }
-.tag.absent { background: #fdecc8; color: #7a4b00; }
-.tag.pending { background: #e6e8ec; color: #48505c; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+
+/* ---- Tabs ---- */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); margin-bottom: 20px; overflow-x: auto; }
+.tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 10px 14px; color: var(--ink-soft); white-space: nowrap; }
+.tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.count { display: inline-block; min-width: 22px; margin-left: 6px; padding: 0 6px; border-radius: 11px; background: var(--margin); color: #fff; font-size: 0.8rem; font-weight: 600; text-align: center; }
+
+/* ---- Buttons and inputs ---- */
+button { font: inherit; cursor: pointer; padding: 8px 14px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); }
+button:hover { border-color: var(--ink-soft); }
+button:disabled { opacity: 0.55; cursor: default; }
+button.primary { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+button.quiet { padding: 2px 6px; border: 0; background: none; font-size: 0.85rem; text-decoration: underline; color: var(--ink-soft); }
+.topbar button { background: transparent; border-color: rgba(255, 255, 255, 0.45); color: #fff; padding: 4px 12px; }
+input[type='text'], input[type='password'], input[type='number'], input:not([type]) { font: inherit; font-weight: 400; width: 100%; padding: 9px 10px; border: 1px solid #b9c1d8; border-radius: var(--radius); background: #fff; }
+label { font-weight: 600; color: var(--ink); }
+label input { margin-top: 4px; }
+label small { display: block; font-weight: 400; color: var(--ink-soft); }
+label.check { display: flex; align-items: center; gap: 8px; }
+label.check input { width: 18px; height: 18px; margin: 0; }
+
+/* ---- Tables: ruled like a register ---- */
+.sheet { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+thead th { position: sticky; top: 0; background: #f6f8fc; color: var(--ink-soft); font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
+td.num, th.num { text-align: right; }
+td.name { font-weight: 600; white-space: nowrap; }
+.sheet tbody tr:hover { background: #f8f9fd; }
+
+/* ---- Marks ---- */
+.mark b { font-weight: 600; }
+.mark small { color: var(--ink-soft); font-size: 0.85em; }
+.tag { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 0.85rem; white-space: nowrap; }
+.tag.absent { background: var(--absent-bg); color: var(--absent); font-weight: 600; }
+.tag.pending { background: var(--pending-bg); color: var(--ink-soft); }
+
+/* ---- Messages ---- */
+.muted { color: var(--ink-soft); font-size: 0.92rem; }
+.error { color: #9b1c26; background: #fdecee; border-left: 4px solid var(--margin); padding: 10px 12px; border-radius: 0 var(--radius) var(--radius) 0; }
+.empty { padding: 32px 20px; text-align: center; color: var(--ink-soft); }
+.panel { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px; }
+.panel ul { margin: 6px 0 0; padding-left: 20px; }
+
+/* ---- Edit dialog ---- */
+dialog { width: min(360px, calc(100vw - 32px)); padding: 20px; border: 0; border-radius: 10px; box-shadow: 0 18px 50px rgba(20, 27, 51, 0.35); }
+dialog::backdrop { background: rgba(20, 27, 51, 0.5); }
+dialog h2 { font-size: 1.1rem; }
+
+/* ---- Login ---- */
+.login { max-width: 380px; margin: 9vh auto 0; padding: 0 20px; }
+.login h1 { margin-bottom: 16px; }
+
+/* ---- The parent's mark sheet: a page from the register ---- */
+.report { max-width: 440px; margin: 0 auto; padding: 16px 14px 40px; }
+.report-sheet { background: var(--paper); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(27, 42, 92, 0.12); }
+.report-head { background: var(--ink); color: #fff; padding: 20px 20px 18px 34px; position: relative; }
+.report-head h1 { color: #fff; font-size: 1.7rem; }
+.report-head p { margin: 2px 0 0; color: #c9d1ee; }
+.report-body { position: relative; padding-left: 14px; }
+/* the red margin line runs down the whole sheet */
+.report-sheet .report-head::before, .report-body::before { content: ''; position: absolute; left: 20px; top: 0; bottom: 0; width: 2px; background: var(--margin); }
+.report-row { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 12px; padding: 14px 20px; border-bottom: 1px solid var(--rule); }
+.report-row .subject { font-weight: 600; color: var(--ink); font-size: 1.05rem; }
+.report-row .mark { font-size: 1.25rem; }
+.bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--pending-bg); overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--ink); border-radius: 3px; }
+.report-total { display: grid; grid-template-columns: 1fr 1fr; }
+.report-total > div { padding: 16px 20px; }
+.report-total > div + div { border-left: 1px solid var(--rule); }
+.report-total .label { color: var(--ink-soft); font-size: 0.9rem; }
+.report-total .value { font-size: 2rem; font-weight: 800; color: var(--ink); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.report-total .value small { font-size: 0.95rem; font-weight: 400; color: var(--ink-soft); }
+.report .muted { padding: 0 6px; margin-top: 14px; }
+
+@media (max-width: 640px) {
+  th, td { padding: 8px 10px; }
+  .topbar .who span { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar span { transition: width 0.5s ease-out; }
+}

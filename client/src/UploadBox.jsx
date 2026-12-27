@@ -26,8 +26,8 @@ export default function UploadBox({ label, kind, onSaved }) {
   }
 
   return (
-    <div className="card">
-      <label><b>{label}</b><br /><input type="file" onChange={send} disabled={busy} /></label>
+    <div className="panel">
+      <label>{label}<br /><input type="file" onChange={send} disabled={busy} /></label>
       {busy && <p className="muted">Uploading…</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {summary && (

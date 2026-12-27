@@ -14,7 +14,6 @@ Works (checked by automated tests and by using the app locally):
 - Each parent has a private link (no password) that shows only their child and the current marks.
 
 Doesn't:
-- The app is not online yet. See Hosting.
 - The Maths register photo is not read by the app. On the "Maths register" tab the teacher opens the photo, sees it beside the class list, types the marks and saves them in one go. I tried free text recognition on the photo first: it read 37 as 27, 35 as 25 and 34 as 24 without any warning, so I did not let it fill in marks.
 - Rank stays blank until a student has marks in all three subjects.
 - Logins are added with a script (`server/scripts/add-user.js`), not on screen.
@@ -38,9 +37,9 @@ Assumed, not yet confirmed by the owner: rank is across all 36 students, equal t
 
 ## Hosting
 
-Status: not live yet. The code is ready for the plan below, but the database has not been created.
+Live at https://acadpilot-marks.vercel.app. Vercel (free Hobby plan) serves the React build as static files and runs the Express API as a function in Mumbai. The data is in a free Neon PostgreSQL database connected through Vercel. Reason: neither needs a server that sleeps after a few idle minutes the way free always-on hosts do, and the data is in a managed database, not on the server's disk, which is how the previous app lost its marks. One cost of the free database: after a few idle minutes it pauses, so the first request after a quiet spell takes about a second longer.
 
-Plan: Vercel (free Hobby plan) serves the React build as static files and runs the Express API as a function in Mumbai. The data is in PostgreSQL on a free managed plan in the same region. Reason: neither sleeps after a few idle minutes the way free always-on servers do, and the data is in a managed database, not on the server's disk, which is how the previous app lost its marks.
+Checked on the live site: all four logins, uploading the given files, a second upload changing nothing, the corrected Chemistry file, a teacher being refused another subject, a refused save from an old version, the change log, and a parent link on a phone.
 
 What I expect to break first with 300 parents at 9 PM: database connections. Each running copy of the API keeps its own small pool of connections, and a free database allows only a limited number. To keep this low, a parent's page uses results that are at most 5 seconds old, so each copy asks the database once every few seconds instead of once per parent. If the host starts many copies at the same moment, some requests would still fail with a "try again" message. This is reasoning, not a measurement.
 

@@ -24,7 +24,28 @@ export default function Login({ onLoggedIn }) {
     <main className="login">
       <section className="login-brand">
         <p className="brand"><span className="brand-mark" aria-hidden="true" />Test results</p>
-        <p className="login-line">Marks in, checked, and out to parents the same evening.</p>
+        {/* A made-up result, to show what a parent receives. */}
+        <div className="sample" aria-hidden="true">
+          <div className="sample-sheet">
+            <p className="sample-name">Sample student<small>Roll no. 100, Batch A</small></p>
+            {[['Physics', 31], ['Chemistry', 28.8], ['Maths', 35]].map(([subject, score]) => (
+              <div className="sample-row" key={subject}>
+                <span>{subject}</span><b>{score}<small> / 40</small></b>
+                <div className="bar"><span style={{ width: `${(score / 40) * 100}%` }} /></div>
+              </div>
+            ))}
+          </div>
+          <div className="sample-chip total"><small>Total</small><b>94.8</b></div>
+          <div className="sample-chip rank"><small>Rank</small><b>4</b></div>
+        </div>
+        <div>
+          <p className="login-line">Marks in, checked, and out to parents the same evening.</p>
+          <ul className="login-points">
+            <li>Totals are added up again, never copied</li>
+            <li>Absent is shown as absent, not zero</li>
+            <li>Every correction is recorded with who made it</li>
+          </ul>
+        </div>
       </section>
       <section className="login-form">
         <h1>Staff login</h1>

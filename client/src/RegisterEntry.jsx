@@ -1,18 +1,18 @@
 import { useState } from 'react';
 import { api, title } from './api.js';
 
-// Typing in a whole class from a paper register. The teacher chooses the photo of the
-// register, sees it beside the list of students, types each mark and saves them together.
-// The app does not read the photo itself: free text recognition misread several marks
-// in testing, and a wrong mark that looks confirmed is worse than typing 36 numbers.
-// The photo stays in the browser; it is not uploaded.
+// Entering a whole class from a paper register.
+// The teacher chooses the photo of the register. The app can read the marks from it and put
+// them in the boxes; entries it is not sure of are left empty with the reason shown.
+// Nothing is saved until the teacher has checked the boxes against the photo and pressed Save.
 export default function RegisterEntry({ subject, rules, students, onSaved }) {
   const [part, max] = Object.entries(rules.parts)[0];
-  const [photo, setPhoto] = useState(null);
+  const [photo, setPhoto] = useState(null); // { file, url }
   const [typed, setTyped] = useState({}); // roll_no -> what is in the box
+  const [reading, setReading] = useState(null); // what the app read from the photo: { filled, problems, missing }
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
 
   const stored = (student) => {
     const s = student.subjects[subject];
@@ -29,8 +29,35 @@ export default function RegisterEntry({ subject, rules, students, onSaved }) {
   const changed = students.filter((s) => value(s).trim() !== stored(s) && value(s).trim() !== '');
   const hasProblem = changed.some((s) => problem(value(s)));
 
+  function choosePhoto(event) {
+    const file = event.target.files[0];
+    setPhoto(file ? { file, url: URL.createObjectURL(file) } : null);
+    setReading(null);
+    setError('');
+  }
+
+  async function readPhoto() {
+    setBusy('reading');
+    setError('');
+    setSaved(0);
+    try {
+      const form = new FormData();
+      form.append('file', photo.file);
+      const { suggestions, problems, missing } = await api(`/register/${subject}/read`, { method: 'POST', form });
+      // Only fill boxes that are empty: marks already saved or typed are never replaced.
+      const empty = new Set(students.filter((s) => value(s).trim() === '').map((s) => s.roll_no));
+      const fill = suggestions.filter((s) => empty.has(s.roll_no));
+      setTyped((now) => ({ ...now, ...Object.fromEntries(fill.map((s) => [s.roll_no, String(s.value)])) }));
+      setReading({ filled: new Set(fill.map((s) => s.roll_no)), problems, missing });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy('');
+    }
+  }
+
   async function save() {
-    setBusy(true);
+    setBusy('saving');
     setError('');
     const edits = changed.map((s) => {
       const text = value(s).trim();
@@ -41,25 +68,38 @@ export default function RegisterEntry({ subject, rules, students, onSaved }) {
       await api(`/scores/${subject}`, { method: 'PUT', json: { edits } });
       setSaved(edits.length);
       setTyped({});
+      setReading(null);
       await onSaved();
     } catch (err) {
       setSaved(0);
       setError(err.message);
       if (err.status === 409) await onSaved(); // show the latest marks next to what was typed
     } finally {
-      setBusy(false);
+      setBusy('');
     }
   }
+
+  const problemsFor = (roll) => reading?.problems.filter((p) => p.roll_no === roll) ?? [];
+  const offList = reading?.problems.filter((p) => !students.some((s) => s.roll_no === p.roll_no)) ?? [];
 
   return (
     <section className="register">
       <div className="register-photo">
         <label>Photo of the {title(subject)} register
-          <input type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files[0] ? URL.createObjectURL(e.target.files[0]) : null)} />
+          <input type="file" accept="image/*" onChange={choosePhoto} />
         </label>
+        {photo && <button className="primary" disabled={Boolean(busy)} onClick={readPhoto}>{busy === 'reading' ? 'Reading the photo…' : 'Read marks from this photo'}</button>}
+        {reading && (
+          <div className="reading" role="status">
+            <p><b>{reading.filled.size} marks filled in from the photo.</b> Check each one against the photo, then save. Nothing is saved yet.</p>
+            {reading.problems.length > 0 && <p>{reading.problems.length} {reading.problems.length === 1 ? 'entry was' : 'entries were'} left empty because the app was not sure. The reason is shown beside each.</p>}
+            {offList.map((p) => <p key={`${p.roll_no}-${p.read}`}>Roll {p.roll_no} (“{p.read}”): {p.why}</p>)}
+            {reading.missing.length > 0 && <p>Not found in the photo: roll {reading.missing.join(', ')}.</p>}
+          </div>
+        )}
         {photo
-          ? <img src={photo} alt={`The ${title(subject)} register`} />
-          : <p className="muted">Choose the photo to see it here while you type. Check struck-out, smudged and repeated entries with the teacher before saving.</p>}
+          ? <img src={photo.url} alt={`The ${title(subject)} register`} />
+          : <p className="muted">Choose the photo. The app can read the marks from it, or you can type them while looking at it. Struck-out, smudged and repeated entries are left for you to settle.</p>}
       </div>
       <div>
         <div className="sheet">
@@ -67,13 +107,15 @@ export default function RegisterEntry({ subject, rules, students, onSaved }) {
             <thead><tr><th>Roll</th><th>Name</th><th>Mark out of {max}, or “ab”</th></tr></thead>
             <tbody>
               {students.map((s) => (
-                <tr key={s.roll_no}>
+                <tr key={s.roll_no} className={problemsFor(s.roll_no).length ? 'unsure' : undefined}>
                   <td>{s.roll_no}</td><td className="name">{s.name}</td>
                   <td>
                     <input className="mark-input" inputMode="decimal" aria-label={`Mark of roll ${s.roll_no}, ${s.name}`}
                       aria-invalid={Boolean(problem(value(s)))} value={value(s)}
                       onChange={(e) => { setSaved(0); setTyped({ ...typed, [s.roll_no]: e.target.value }); }} />
+                    {reading?.filled.has(s.roll_no) && value(s) !== stored(s) && <span className="from-photo">from the photo</span>}
                     {problem(value(s)) && <span className="field-error">{problem(value(s))}</span>}
+                    {problemsFor(s.roll_no).map((p) => <span className="unsure-note" key={p.read}>Photo reads “{p.read}”. {p.why}</span>)}
                   </td>
                 </tr>
               ))}
@@ -83,8 +125,8 @@ export default function RegisterEntry({ subject, rules, students, onSaved }) {
         <div className="register-save">
           {error && <p className="error" role="alert">{error}</p>}
           {saved > 0 && <p className="muted" role="status">Saved marks for {saved} {saved === 1 ? 'student' : 'students'}.</p>}
-          <button className="primary" disabled={busy || !changed.length || hasProblem} onClick={save}>
-            {busy ? 'Saving…' : changed.length ? `Save marks for ${changed.length} ${changed.length === 1 ? 'student' : 'students'}` : 'No changes to save'}
+          <button className="primary" disabled={Boolean(busy) || !changed.length || hasProblem} onClick={save}>
+            {busy === 'saving' ? 'Saving…' : changed.length ? `Save marks for ${changed.length} ${changed.length === 1 ? 'student' : 'students'}` : 'No changes to save'}
           </button>
         </div>
       </div>

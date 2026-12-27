@@ -14,7 +14,7 @@ Works (checked by automated tests and by using the app locally):
 - Each parent has a private link (no password) that shows only their child and the current marks.
 
 Doesn't:
-- The Maths register photo is not read by the app. On the "Maths register" tab the teacher opens the photo, sees it beside the class list, types the marks and saves them in one go. I tried free text recognition on the photo first: it read 37 as 27, 35 as 25 and 34 as 24 without any warning, so I did not let it fill in marks.
+- The Maths register photo: on the "Maths register" page the teacher chooses the photo and the app can read the marks from it with an AI vision model (Google Gemini, free tier). It only fills in entries that are clear, on the student list, written once and within 0 to 40; the rest stay empty with the reason shown, and nothing is saved until the teacher has checked the boxes against the photo. This needs a `GEMINI_API_KEY` on the host. The checks are tested; the call to the AI service itself has not been run against the real service yet. Without the key the teacher types the marks beside the photo, which is how the marks on the live site were entered. (Plain text recognition was tried first and read 37 as 27, 35 as 25 and 34 as 24 without warning.)
 - Rank stays blank until a student has marks in all three subjects.
 - Logins are added with a script (`server/scripts/add-user.js`), not on screen.
 - Not load-tested with 300 users.

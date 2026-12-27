@@ -86,7 +86,7 @@ export default function App() {
   const pages = {
     results: { icon: 'results', name: 'Results', about: 'Every student’s marks out of 40, total and rank. Click a mark to correct it.' },
     upload: { icon: 'upload', name: 'Upload marks', about: 'Upload the files as the teachers send them. Uploading a file again is safe.' },
-    ...Object.fromEntries(registers.map((subject) => [subject, { icon: 'register', name: `${title(subject)} register`, about: 'Type the marks from the paper register. They are saved together.' }])),
+    ...Object.fromEntries(registers.map((subject) => [subject, { icon: 'register', name: `${title(subject)} register`, about: 'Read the marks from a photo of the paper register, check them, and save them together.' }])),
     review: { icon: 'review', name: 'Needs review', about: 'Rows the app would not guess. Enter the right marks, or dismiss the row.' },
     audit: { icon: 'audit', name: 'Change log', about: 'Who changed which mark, and when. Nothing here can be edited or deleted.' },
   };

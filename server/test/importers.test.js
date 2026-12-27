@@ -69,3 +69,23 @@ test('marks typed on screen are checked', () => {
   assert.throws(() => checkEdit('maths', { marks: { marks: 45 } }), /from 0 to 40/);
   assert.throws(() => checkEdit('physics', { marks: { q1: 5 } }), /Q2 must be a number/);
 });
+
+test('register photo: only clear, possible marks are suggested', async () => {
+  const { checkRegister } = await import('../src/register.js');
+  const students = [101, 102, 103, 104, 105, 106, 107, 108].map((roll_no) => ({ roll_no }));
+  const read = (roll_no, written, unclear = false, note = '') => ({ roll_no, written, unclear, note });
+  const result = checkRegister([
+    read(101, '16'), read(102, '32.5'), read(103, 'Ab'),
+    read(104, '27', true, 'another mark is crossed out'), read(105, '45'),
+    read(106, '28'), read(106, '19'), read(141, '20'),
+  ], students, 40);
+  assert.deepEqual(result.suggestions, [{ roll_no: 101, value: 16 }, { roll_no: 102, value: 32.5 }, { roll_no: 103, value: 'ab' }]);
+  assert.deepEqual(result.problems.map((p) => [p.roll_no, p.read, p.why]), [
+    [104, '27', 'Not clear in the photo: another mark is crossed out.'],
+    [105, '45', 'The mark is out of 40.'],
+    [106, '28', 'This roll number is written more than once.'],
+    [106, '19', 'This roll number is written more than once.'],
+    [141, '20', 'This roll number is not in the student list.'],
+  ]);
+  assert.deepEqual(result.missing, [107, 108]);
+});

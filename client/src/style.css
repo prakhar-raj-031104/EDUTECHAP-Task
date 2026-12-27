@@ -155,6 +155,13 @@ dialog .muted { margin: 4px 0 0; }
 .register-photo { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .register-photo label input { display: block; font-size: 0.92rem; }
 .register-photo img { display: block; width: 100%; margin-top: 12px; border-radius: 8px; }
+.register-photo > button { margin-top: 12px; }
+.reading { margin-top: 12px; padding: 12px 14px; border-radius: 8px; background: var(--jade-tint); font-size: 0.92rem; }
+.reading p { margin: 0; }
+.reading p + p { margin-top: 6px; }
+.from-photo { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--jade-tint); color: var(--jade); font-size: 0.8rem; font-weight: 600; }
+tr.unsure, tr.unsure:hover { background: var(--gold-tint); }
+.unsure-note { display: block; margin-top: 4px; color: #6b4a00; font-size: 0.86rem; }
 .register-save { position: sticky; bottom: 0; padding: 12px 0; background: var(--canvas); }
 input.mark-input { width: 92px; padding: 6px 9px; margin: 0; }
 input[aria-invalid='true'] { border-color: var(--red); background: #fdeceb; }

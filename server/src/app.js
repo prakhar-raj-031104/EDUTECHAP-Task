@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
+import { checkRegister, readPhoto } from './register.js';
 import { endSession, mustBeOwner, mustTeach, requireUser, startSession } from './auth.js';
 import { OUT_OF, SUBJECTS } from './config.js';
 import { inTransaction, pool } from './db.js';
@@ -108,6 +109,16 @@ app.put('/api/scores/:subject/:rollNo', route(async (req, res) => {
   mustTeach(req.user, subject);
   await inTransaction((db) => saveEdit(db, subject, Number(req.params.rollNo), req.body, req.user.name));
   res.json({ ok: true });
+}));
+
+// Reads a photo of a paper register and suggests marks. It saves nothing.
+app.post('/api/register/:subject/read', upload, route(async (req, res) => {
+  const subject = subjectFrom(req);
+  mustTeach(req.user, subject);
+  if (!req.file) throw new UserError('Choose a photo of the register.');
+  const students = (await pool.query('SELECT roll_no FROM students')).rows;
+  const rows = await readPhoto(req.file.buffer, req.file.mimetype);
+  res.json(checkRegister(rows, students, Object.values(SUBJECTS[subject].parts)[0]));
 }));
 
 app.put('/api/scores/:subject', route(async (req, res) => {

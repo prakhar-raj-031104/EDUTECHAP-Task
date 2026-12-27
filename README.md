@@ -57,5 +57,6 @@ tests (no doubling, no lost edits, hand-entered marks survive a re-upload) empty
 | `server/src/schema.sql` | The tables |
 | `client/src/App.jsx` | Staff screen: results, upload, needs review, change log |
 | `client/src/EditScore.jsx` | The form for correcting one student's marks |
+| `client/src/RegisterEntry.jsx` | Typing in a whole class from a paper register, with the photo alongside |
 | `client/src/ParentPage.jsx` | What a parent sees at `/r/<secret>` |
 | `client/src/api.js` | The one place the browser talks to the server |

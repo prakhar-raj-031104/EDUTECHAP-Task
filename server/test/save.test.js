@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { after, before, test } from 'node:test';
 import pg from 'pg';
 import { parseChemistry, parseStudents } from '../src/importers.js';
-import { saveEdit, saveUpload } from '../src/save.js';
+import { saveEdit, saveEdits, saveUpload } from '../src/save.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const file = (name) => fs.readFileSync(new URL(`../../sample-data/${name}`, import.meta.url));
@@ -60,12 +60,24 @@ test('stored marks', { skip: !url && 'TEST_DATABASE_URL is not set' }, async (t)
     assert.match(rows[0].reason, /entered by hand/);
   });
 
+  await t.test('a register of typed marks is saved completely or not at all', async () => {
+    const maths = async (roll) => (await db.query("SELECT absent, marks FROM scores WHERE subject = 'maths' AND roll_no = $1", [roll])).rows[0];
+    const bad = [{ roll_no: 101, marks: { marks: 16 }, version: 0 }, { roll_no: 132, marks: { marks: 45 }, version: 0 }];
+    await db.query('BEGIN');
+    await assert.rejects(saveEdits(db, 'maths', bad, 'Maths sir'), /Roll 132: MARKS must be a number from 0 to 40/);
+    await db.query('ROLLBACK');
+    assert.equal(await maths(101), undefined, 'the good row was not saved either');
+    await saveEdits(db, 'maths', [{ roll_no: 101, marks: { marks: 16 }, version: 0 }, { roll_no: 128, marks: { marks: 32.5 }, version: 0 }, { roll_no: 114, absent: true, version: 0 }], 'Maths sir');
+    assert.deepEqual([await maths(101), await maths(128), await maths(114)],
+      [{ absent: false, marks: { marks: 16 } }, { absent: false, marks: { marks: 32.5 } }, { absent: true, marks: {} }]);
+  });
+
   await t.test('absent can be corrected to marks and back, and is logged', async () => {
     assert.equal((await stored(db, 114)).absent, true);
     await saveEdit(db, 'chemistry', 114, { marks: { part_a: 10, part_b: 20 }, version: 1 }, 'Owner');
     await saveEdit(db, 'chemistry', 114, { absent: true, version: 2 }, 'Owner');
     assert.deepEqual(await stored(db, 114), { absent: true, marks: {}, version: 3 });
-    const { rows } = await db.query("SELECT new_value FROM audit_log WHERE roll_no = 114 AND component = 'attendance' ORDER BY id");
+    const { rows } = await db.query("SELECT new_value FROM audit_log WHERE roll_no = 114 AND subject = 'chemistry' AND component = 'attendance' ORDER BY id");
     assert.deepEqual(rows.map((r) => r.new_value), ['absent', 'present', 'absent']);
   });
 });

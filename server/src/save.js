@@ -95,3 +95,17 @@ export async function saveEdit(db, subject, rollNo, edit, who) {
   // Typing in a student's marks answers any open question about them.
   await db.query('UPDATE review_items SET dismissed = true WHERE subject = $1 AND roll_no = $2', [subject, rollNo]);
 }
+
+// Saves a whole list of typed-in marks (the register entry screen) or none of them.
+// edits: [{ roll_no, absent, marks, version }]
+export async function saveEdits(db, subject, edits, who) {
+  if (!Array.isArray(edits) || !edits.length) throw new UserError('There is nothing to save.');
+  for (const edit of edits) {
+    try {
+      await saveEdit(db, subject, edit.roll_no, edit, who);
+    } catch (err) {
+      if (err instanceof UserError) err.message = `Roll ${edit.roll_no}: ${err.message}`;
+      throw err;
+    }
+  }
+}

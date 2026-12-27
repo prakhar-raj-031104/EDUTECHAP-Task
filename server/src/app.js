@@ -9,11 +9,11 @@ import { UserError } from './errors.js';
 import { parseChemistry, parsePhysics, parseStudents } from './importers.js';
 import { passwordMatches } from './passwords.js';
 import { forParent, getResults, getResultsForParents } from './results.js';
-import { saveEdit, saveUpload } from './save.js';
+import { saveEdit, saveEdits, saveUpload } from './save.js';
 
 const app = express();
 app.set('trust proxy', 1); // the host puts one proxy in front of us; needed to see the real client address
-app.use(express.json({ limit: '10kb' }));
+app.use(express.json({ limit: '100kb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } }).single('file');
 
 // Lets async handlers throw; the error handler at the bottom turns that into a response.
@@ -107,6 +107,13 @@ app.put('/api/scores/:subject/:rollNo', route(async (req, res) => {
   const subject = subjectFrom(req);
   mustTeach(req.user, subject);
   await inTransaction((db) => saveEdit(db, subject, Number(req.params.rollNo), req.body, req.user.name));
+  res.json({ ok: true });
+}));
+
+app.put('/api/scores/:subject', route(async (req, res) => {
+  const subject = subjectFrom(req);
+  mustTeach(req.user, subject);
+  await inTransaction((db) => saveEdits(db, subject, req.body.edits, req.user.name));
   res.json({ ok: true });
 }));
 

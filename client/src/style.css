@@ -105,6 +105,20 @@ dialog h2 { font-size: 1.1rem; }
 .report-total .value small { font-size: 0.95rem; font-weight: 400; color: var(--ink-soft); }
 .report .muted { padding: 0 6px; margin-top: 14px; }
 
+/* ---- Register entry: photo on the left, the class list on the right ---- */
+.register { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.register-photo { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+.register-photo label input { display: block; }
+.register-photo img { display: block; width: 100%; margin-top: 10px; border: 1px solid var(--rule); border-radius: var(--radius); }
+.register-save { position: sticky; bottom: 0; padding: 12px 0; background: var(--desk); }
+input.mark-input { width: 90px; padding: 5px 8px; }
+input[aria-invalid='true'] { border-color: var(--margin); background: #fdecee; }
+.field-error { margin-left: 8px; color: #9b1c26; font-size: 0.85rem; }
+
+@media (max-width: 800px) {
+  .register { grid-template-columns: 1fr; }
+  .register-photo { position: static; max-height: 50vh; }
+}
 @media (max-width: 640px) {
   th, td { padding: 8px 10px; }
   .topbar .who span { display: none; }

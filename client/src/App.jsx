@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, title } from './api.js';
 import EditScore from './EditScore.jsx';
 import Login from './Login.jsx';
+import RegisterEntry from './RegisterEntry.jsx';
 import Score from './Score.jsx';
 import UploadBox from './UploadBox.jsx';
 
@@ -100,7 +101,13 @@ export default function App() {
   const isOwner = user.role === 'owner';
   const mayChange = (subject) => isOwner || user.subject === subject;
   const edit = (rollNo, subject) => setEditing({ rollNo, subject });
-  const tabs = { results: 'Results', upload: 'Upload marks', review: 'Needs review', audit: 'Change log' };
+  // Subjects with a single mark per student can be typed in from a paper register.
+  const registers = Object.keys(subjects).filter((subject) => Object.keys(subjects[subject].parts).length === 1 && mayChange(subject));
+  const tabs = {
+    results: 'Results', upload: 'Upload marks',
+    ...Object.fromEntries(registers.map((subject) => [subject, `${title(subject)} register`])),
+    review: 'Needs review', audit: 'Change log',
+  };
   const uploadable = ['physics', 'chemistry'].filter(mayChange);
 
   return (
@@ -129,13 +136,14 @@ export default function App() {
         <section>
           {isOwner && <UploadBox label="Student list (students.csv)" kind="students" onSaved={load} />}
           {uploadable.map((subject) => <UploadBox key={subject} label={`${title(subject)} marks`} kind={subject} onSaved={load} />)}
-          <p className="muted">Uploading the same file again is safe: only marks that changed are updated, and marks entered by hand are never overwritten. Maths marks are entered on the Results page for now.</p>
+          <p className="muted">Uploading the same file again is safe: only marks that changed are updated, and marks entered by hand are never overwritten. Marks kept in a paper register are typed in on that subject’s register tab.</p>
         </section>
       )}
       {tab === 'review' && (
         <ReviewTable review={data.review} mayChange={mayChange} onEdit={edit}
           onDismiss={(item) => change(() => api(`/review/${item.id}/dismiss`, { method: 'POST' }))} />
       )}
+      {registers.includes(tab) && <RegisterEntry subject={tab} rules={subjects[tab]} students={data.students} onSaved={load} />}
       {tab === 'audit' && <ChangeLog audit={data.audit} />}
 
       {editing && (

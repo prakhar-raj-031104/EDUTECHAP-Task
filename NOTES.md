@@ -15,7 +15,7 @@ Works (checked by automated tests and by using the app locally):
 
 Doesn't:
 - The app is not online yet. See Hosting.
-- The Maths register photo is not read by the app. Maths marks are typed in on the Results page.
+- The Maths register photo is not read by the app. On the "Maths register" tab the teacher opens the photo, sees it beside the class list, types the marks and saves them in one go. I tried free text recognition on the photo first: it read 37 as 27, 35 as 25 and 34 as 24 without any warning, so I did not let it fill in marks.
 - Rank stays blank until a student has marks in all three subjects.
 - Logins are added with a script (`server/scripts/add-user.js`), not on screen.
 - Not load-tested with 300 users.
@@ -24,7 +24,9 @@ Doesn't:
 
 The rule: the app never guesses. An unclear row is not saved; it goes to a "Needs review" list where the teacher enters the right marks or dismisses it.
 
-Sent to review: Physics Q2 = 14 out of 10 (roll 108); roll 112 listed twice with different marks; a blank row (roll 120: absent or not entered?); roll 141, who is not on the student list; Chemistry "Ananya I", who could be either of two students; Chemistry Part B = 34 out of 30.
+The Maths register has four entries the teacher must settle while typing: 21 struck out with 27 beside it (roll 107), an ink blot over the mark (roll 123), roll 126 written twice with 127 missing, and 45 out of 40 (roll 132, which the app refuses).
+
+Sent to review from the files: Physics Q2 = 14 out of 10 (roll 108); roll 112 listed twice with different marks; a blank row (roll 120: absent or not entered?); roll 141, who is not on the student list; Chemistry "Ananya I", who could be either of two students; Chemistry Part B = 34 out of 30.
 
 Decided by the app, and shown to the uploader as a warning:
 - `6+1`, `-` and the letter `O` in Physics were read as 7, 0 and 0, only because the teacher's total agreed.

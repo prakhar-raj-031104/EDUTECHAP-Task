@@ -15,7 +15,7 @@ Works, checked by 17 automated tests and on the live site:
 
 Doesn't:
 - Logins are added with a script, not on screen.
-- No message is sent from the app; the owner copies each parent's link into WhatsApp. Anyone who has a link can open it.
+- No message is sent from the app, because the brief says not to send real messages from it. The owner copies each parent's link into WhatsApp. Anyone who has a link can open it.
 
 ## Where the marks were unclear
 

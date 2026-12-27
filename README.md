@@ -53,7 +53,7 @@ tests (no doubling, no lost edits, hand-entered marks survive a re-upload) empty
 | `server/src/auth.js` | Staff sessions and who may change what |
 | `server/src/app.js` | The API routes and the one error handler |
 | `server/src/index.js` | Starts the app as an ordinary server and serves the built React app |
-| `api/index.js`, `vercel.json` | How the same app runs on Vercel |
+| `server/src/vercel.js`, `api/index.js`, `vercel.json` | How the same app runs on Vercel |
 | `server/src/schema.sql` | The tables |
 | `client/src/App.jsx` | Staff screen: results, upload, needs review, change log |
 | `client/src/EditScore.jsx` | The form for correcting one student's marks |

@@ -116,7 +116,7 @@ export default function App() {
         </header>
         {error && <p className="error" role="alert">{error}</p>}
 
-        {tab === 'results' && <ResultsTable students={data.students} subjects={Object.keys(subjects)} outOf={outOf} reviewCount={data.review.length} mayChange={mayChange} onEdit={edit} />}
+        {tab === 'results' && <ResultsTable students={data.students} subjects={Object.keys(subjects)} outOf={outOf} reviewCount={data.review.length} onOpenReview={() => setTab('review')} mayChange={mayChange} onEdit={edit} />}
         {tab === 'upload' && (
           <>
             <div className="uploads">

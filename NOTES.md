@@ -25,7 +25,7 @@ The rule: the app never guesses. An unclear row is not saved; it goes to a "Need
 
 The Maths register has four entries the teacher must settle while typing: 21 struck out with 27 beside it (roll 107), an ink blot over the mark (roll 123), roll 126 written twice with 127 missing, and 45 out of 40 (roll 132, which the app refuses).
 
-Sent to review from the files: Physics Q2 = 14 out of 10 (roll 108); roll 112 listed twice with different marks; a blank row (roll 120: absent or not entered?); roll 141, who is not on the student list; Chemistry "Ananya I", who could be either of two students; Chemistry Part B = 34 out of 30.
+Sent to review from the files: Physics Q2 = 14 out of 10 (roll 108); roll 112 listed twice with different marks; a blank row (roll 120); roll 141, who is not on the student list; Chemistry "Ananya I", who could be either of two students; Chemistry Part B = 34 out of 30.
 
 Decided by the app, and shown to the uploader as a warning:
 - `6+1`, `-` and the letter `O` in Physics were read as 7, 0 and 0, only because the teacher's total agreed.
@@ -33,7 +33,7 @@ Decided by the app, and shown to the uploader as a warning:
 - The Aarav Sharma row with no section was matched to roll 121, because roll 104 already had its own row.
 - Karan Mehta is missing from the corrected Chemistry file. A file never deletes, so he keeps his 50/50.
 
-Assumed, not yet confirmed by the owner: rank is across all 36 students, equal totals share a rank, and a student who is absent or has marks pending in any subject is not ranked. Chemistry out of 40 is shown to one decimal (39/50 = 31.2).
+Confirmed by the owner: rank is across all 36 students; equal totals share a rank and the next rank is skipped (3, 3, 5); a student absent in any subject gets no rank but still sees the other marks and their total; marks are shown to one decimal place. The owner also settled the review rows: Tanvi's Q2 is 4; Rohan's second row is right; Karthik (141) is a new joiner and is left out; "Ananya I" is Ananya Iyengar (130); Neha Singh's Physics and Ananya Iyer's Chemistry have not come yet and show as "Not received". I entered these on the live site through the Needs review screen, so each one is in the change log.
 
 ## Hosting
 

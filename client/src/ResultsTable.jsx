@@ -7,7 +7,7 @@ function MarkCell({ result, outOf, label, onEdit }) {
   const content = result.status === 'absent' ? <span className="tag absent">Absent</span>
     : result.status === 'pending' ? <span className="blank">{onEdit ? 'Add' : '—'}</span>
     : <><b>{result.score}</b><span className="meter" aria-hidden="true"><i style={{ width: `${(result.score / outOf) * 100}%` }} /></span></>;
-  const says = result.status === 'ok' ? `${result.score} out of ${outOf}` : result.status === 'absent' ? 'absent' : 'not entered yet';
+  const says = result.status === 'ok' ? `${result.score} out of ${outOf}` : result.status === 'absent' ? 'absent' : 'not received';
   if (!onEdit) return <span className="cell" title={says}>{content}</span>;
   return <button className="cell" aria-label={`${label}: ${says}. Edit`} title="Click to edit" onClick={onEdit}>{content}</button>;
 }
@@ -28,7 +28,7 @@ function ParentLink({ student }) {
   );
 }
 
-export default function ResultsTable({ students, subjects, outOf, reviewCount, mayChange, onEdit }) {
+export default function ResultsTable({ students, subjects, outOf, reviewCount, onOpenReview, mayChange, onEdit }) {
   const [search, setSearch] = useState('');
   const [batch, setBatch] = useState('All');
   if (!students.length) return <p className="empty">No students yet. The owner uploads the student list in “Upload marks”.</p>;
@@ -37,17 +37,24 @@ export default function ResultsTable({ students, subjects, outOf, reviewCount, m
   const wanted = search.trim().toLowerCase();
   const shown = students.filter((s) => (batch === 'All' || s.batch === batch) && (!wanted || s.name.toLowerCase().includes(wanted) || String(s.roll_no).includes(wanted)));
   const papers = students.flatMap((s) => Object.values(s.subjects));
-  const facts = [
-    [students.length, 'students'],
-    [students.filter((s) => s.rank !== null).length, 'with all marks in'],
-    [papers.filter((p) => p.status === 'pending').length, 'marks still to enter'],
-    [papers.filter((p) => p.status === 'absent').length, 'papers marked absent'],
-    [reviewCount, 'rows to review'],
-  ];
+  const complete = students.filter((s) => Object.values(s.subjects).every((p) => p.status !== 'pending')).length;
+  const waiting = papers.filter((p) => p.status === 'pending').length;
+  const absent = papers.filter((p) => p.status === 'absent').length;
 
   return (
     <>
-      <dl className="facts">{facts.map(([number, label]) => <div key={label}><dt>{label}</dt><dd>{number}</dd></div>)}</dl>
+      <section className="status" aria-label="Where the results stand">
+        <div className="status-main">
+          <p className="status-number">{complete}<small> of {students.length}</small></p>
+          <p>students have every mark in</p>
+          <div className="status-bar" aria-hidden="true"><i style={{ width: `${(complete / students.length) * 100}%` }} /></div>
+        </div>
+        <div className="status-item"><b>{waiting}</b><span>marks not received yet</span></div>
+        <div className="status-item"><b>{absent}</b><span>papers marked absent</span></div>
+        <button className={reviewCount ? 'status-item alert' : 'status-item'} onClick={onOpenReview}>
+          <b>{reviewCount}</b><span>{reviewCount === 1 ? 'row needs' : 'rows need'} your decision</span>
+        </button>
+      </section>
       <div className="toolbar">
         <label className="search"><Icon name="search" /><input type="search" placeholder="Search by name or roll number" aria-label="Search by name or roll number" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
         <div className="segmented" role="group" aria-label="Batch">

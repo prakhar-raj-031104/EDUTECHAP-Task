@@ -49,9 +49,11 @@ tests (no doubling, no lost edits, hand-entered marks survive a re-upload) empty
 | `server/src/names.js` | Decides whether a teacher's spelling of a name is a student on the list |
 | `server/src/save.js` | The only place marks are changed: uploads, on-screen edits, the change log |
 | `server/src/rules.js` | Score per subject, total, rank, and the check on typed-in marks |
-| `server/src/results.js` | Builds the results from the database and keeps them in memory until marks change |
+| `server/src/results.js` | Builds the results from the database; parents get a copy at most 5 seconds old |
 | `server/src/auth.js` | Staff sessions and who may change what |
-| `server/src/index.js` | The API routes and the one error handler |
+| `server/src/app.js` | The API routes and the one error handler |
+| `server/src/index.js` | Starts the app as an ordinary server and serves the built React app |
+| `api/index.js`, `vercel.json` | How the same app runs on Vercel |
 | `server/src/schema.sql` | The tables |
 | `client/src/App.jsx` | Staff screen: results, upload, needs review, change log |
 | `client/src/EditScore.jsx` | The form for correcting one student's marks |

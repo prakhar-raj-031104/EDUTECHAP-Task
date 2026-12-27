@@ -33,18 +33,23 @@ async function computeResults() {
   }));
 }
 
-// Results are worked out once and kept in memory until marks change, so 300 parents
-// opening their links together cost one set of database queries, not 300.
-let cached;
-export function getResults() {
-  cached ??= computeResults().catch((err) => {
-    cached = undefined;
-    throw err;
-  });
-  return cached;
-}
-export function resultsChanged() {
-  cached = undefined;
+// Staff always get fresh results, straight from the database.
+export const getResults = computeResults;
+
+// Parents get results that are at most a few seconds old. When 300 parents open their links
+// together, each running copy of the server asks the database once every few seconds, not 300 times.
+// The age limit (not a "marks changed" signal) keeps this correct when the host runs several copies.
+const PARENT_CACHE_MS = 5000;
+let cached = { at: 0, results: null };
+export function getResultsForParents() {
+  if (Date.now() - cached.at > PARENT_CACHE_MS) {
+    const results = computeResults().catch((err) => {
+      cached = { at: 0, results: null };
+      throw err;
+    });
+    cached = { at: Date.now(), results };
+  }
+  return cached.results;
 }
 
 // What a parent may see of their own child: no token, no raw marks.

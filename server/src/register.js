@@ -55,11 +55,13 @@ export async function readPhoto(image, mimeType) {
 }
 
 // Decides what to do with each row the model read. Returns
-//   suggestions: [{ roll_no, value }]   value is a number or 'ab'; safe to put in the box
+//   suggestions: [{ roll_no, value, note }]   value is a number or 'ab'; safe to put in the box.
+//                note is set when the app worked out the roll number itself (see renumberRepeats)
 //   problems:    [{ roll_no, read, why }] left empty for the teacher to settle
 //   missing:     roll numbers on the student list that the photo has no row for
 export function checkRegister(rows, students, max) {
   const onList = new Set(students.map((s) => s.roll_no));
+  rows = renumberRepeats(rows, onList);
   const times = new Map();
   for (const row of rows) times.set(row.roll_no, (times.get(row.roll_no) ?? 0) + 1);
 
@@ -72,11 +74,26 @@ export function checkRegister(rows, students, max) {
     if (!onList.has(row.roll_no)) problem('This roll number is not in the student list.');
     else if (times.get(row.roll_no) > 1) problem('This roll number is written more than once.');
     else if (row.unclear) problem(row.note ? `Not clear in the photo: ${row.note}.` : 'Not clear in the photo.');
-    else if (/^ab(sent)?$/i.test(read)) suggestions.push({ roll_no: row.roll_no, value: 'ab' });
+    else if (/^ab(sent)?$/i.test(read)) suggestions.push({ roll_no: row.roll_no, value: 'ab', note: row.assumed });
     else if (read === '' || !Number.isFinite(number)) problem('This is not a mark.');
     else if (number < 0 || number > max) problem(`The mark is out of ${max}.`);
-    else suggestions.push({ roll_no: row.roll_no, value: number });
+    else suggestions.push({ roll_no: row.roll_no, value: number, note: row.assumed });
   }
   const missing = [...onList].filter((roll) => !times.has(roll)).sort((a, b) => a - b);
   return { suggestions, problems, missing };
+}
+
+// A teacher writing roll numbers down a page sometimes repeats one and so skips the next:
+// "126, 126, 128" where 127 was meant. When a roll number is written twice in a row and the
+// next roll number is on the list but nowhere in the photo, the second row is taken as that
+// next student. The teacher is told, and still checks it before saving.
+function renumberRepeats(rows, onList) {
+  const written = new Set(rows.map((row) => row.roll_no));
+  const count = (roll) => rows.filter((row) => row.roll_no === roll).length;
+  return rows.map((row, i) => {
+    const next = row.roll_no + 1;
+    const repeatsPrevious = i > 0 && rows[i - 1].roll_no === row.roll_no && count(row.roll_no) === 2;
+    if (!repeatsPrevious || !onList.has(next) || written.has(next)) return row;
+    return { ...row, roll_no: next, assumed: `Written as roll ${row.roll_no} in the register. Taken as ${next}, because ${row.roll_no} is written twice and ${next} is missing.` };
+  });
 }

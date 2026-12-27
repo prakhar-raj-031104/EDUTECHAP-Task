@@ -26,6 +26,7 @@ The rule: the app never guesses. An unclear row is not saved. It goes to a "Need
 
 - Sent to review: a mark above the maximum (Physics Q2 = 14/10, Chemistry Part B = 34/30, Maths 45/40), a roll number listed twice, a blank row, a roll number not on the list, "Ananya I" who could be two students, and a struck-out or smudged mark in the register.
 - Read by the app, with a warning: `6+1`, `-` and the letter `O` as 7, 0 and 0, only because the teacher's total agreed. Different spellings of a name are matched to the list.
+- In the register, roll 126 is written twice and 127 is missing. The app takes the second row as 127 and tells the teacher, who checks it before saving.
 - Karan Mehta is missing from the corrected Chemistry file. A file never deletes, so he keeps his marks.
 
 The owner's answers to my questions were then entered through the review screen, so each is in the change log. Still open: Maths for rolls 123 (ink blot) and 132 (45/40).

@@ -89,3 +89,16 @@ test('register photo: only clear, possible marks are suggested', async () => {
   ]);
   assert.deepEqual(result.missing, [107, 108]);
 });
+
+test('register photo: a roll number repeated in place of the next one is renumbered, with a note', async () => {
+  const { checkRegister } = await import('../src/register.js');
+  const read = (roll_no, written) => ({ roll_no, written, unclear: false });
+  const students = [125, 126, 127, 128].map((roll_no) => ({ roll_no }));
+  const result = checkRegister([read(125, '34'), read(126, '28'), read(126, '19'), read(128, '32.5')], students, 40);
+  assert.deepEqual(result.suggestions.map((s) => [s.roll_no, s.value]), [[125, 34], [126, 28], [127, 19], [128, 32.5]]);
+  assert.match(result.suggestions[2].note, /Written as roll 126.*Taken as 127/);
+  assert.deepEqual([result.problems, result.missing], [[], []]);
+  // When the next roll number has its own row, the repeat stays a question for the teacher.
+  const unclear = checkRegister([read(126, '28'), read(126, '19'), read(127, '30')], students, 40);
+  assert.deepEqual(unclear.problems.map((p) => p.roll_no), [126, 126]);
+});

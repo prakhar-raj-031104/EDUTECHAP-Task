@@ -48,7 +48,7 @@ export default function RegisterEntry({ subject, rules, students, onSaved }) {
       const empty = new Set(students.filter((s) => value(s).trim() === '').map((s) => s.roll_no));
       const fill = suggestions.filter((s) => empty.has(s.roll_no));
       setTyped((now) => ({ ...now, ...Object.fromEntries(fill.map((s) => [s.roll_no, String(s.value)])) }));
-      setReading({ filled: new Set(fill.map((s) => s.roll_no)), problems, missing, reported });
+      setReading({ filled: new Set(fill.map((s) => s.roll_no)), notes: new Map(fill.filter((s) => s.note).map((s) => [s.roll_no, s.note])), problems, missing, reported });
       await onSaved(); // the review list has changed
     } catch (err) {
       setError(err.message);
@@ -117,6 +117,7 @@ export default function RegisterEntry({ subject, rules, students, onSaved }) {
                       onChange={(e) => { setSaved(0); setTyped({ ...typed, [s.roll_no]: e.target.value }); }} />
                     {reading?.filled.has(s.roll_no) && value(s) !== stored(s) && <span className="from-photo">from the photo</span>}
                     {problem(value(s)) && <span className="field-error">{problem(value(s))}</span>}
+                    {reading?.notes.has(s.roll_no) && value(s) !== stored(s) && <span className="unsure-note">{reading.notes.get(s.roll_no)}</span>}
                     {problemsFor(s.roll_no).map((p) => <span className="unsure-note" key={p.read}>Photo reads “{p.read}”. {p.why}</span>)}
                   </td>
                 </tr>

@@ -1,9 +1,10 @@
 // Every call to the server goes through here, so errors are handled in one way everywhere.
 // Throws an Error whose message can be shown to the user as it is; error.status is the HTTP status.
-export async function api(path, { method = 'GET', json, form } = {}) {
+// `started` is a request that is already on its way (see index.html), used in place of a new one.
+export async function api(path, { method = 'GET', json, form, started } = {}) {
   let response;
   try {
-    response = await fetch(`/api${path}`, {
+    response = await started ?? await fetch(`/api${path}`, {
       method,
       headers: json ? { 'Content-Type': 'application/json' } : undefined,
       body: json ? JSON.stringify(json) : form,

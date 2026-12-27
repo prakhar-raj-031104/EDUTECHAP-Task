@@ -13,6 +13,11 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // A parent's result is asked for straight away, while the rest of the page is still downloading.
+      var parentLink = location.pathname.match(/^\/r\/([a-f0-9]+)$/);
+      if (parentLink) window.parentResult = fetch('/api/parent/' + parentLink[1]);
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -218,6 +218,15 @@ input[aria-invalid='true'] { border-color: var(--red); background: #fdeceb; }
 .bar span { display: block; height: 100%; background: var(--jade); border-radius: 4px; }
 .report > .muted, .report > .error { margin: 16px 20px 0; }
 
+/* ---- Placeholders shown while data loads ---- */
+.ghost-box { min-height: 86px; border-radius: 14px; background: #e6eae8; }
+.ghost-box.tall { min-height: 260px; }
+.ghost-line { height: 2rem; width: 62%; margin: 8px 0 6px; border-radius: 8px; background: rgba(255, 255, 255, 0.16); }
+.ghost-line.short { height: 1rem; width: 40%; }
+.report-total .ghost-box { box-shadow: none; background: #fff; }
+@keyframes pulse { from { opacity: 1; } to { opacity: 0.55; } }
+@keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
+
 @media (max-width: 860px) {
   .shell { display: block; }
   .side { position: static; height: auto; flex-direction: row; align-items: center; gap: 8px; padding: 8px 12px; overflow-x: auto; }
@@ -243,5 +252,8 @@ input[aria-invalid='true'] { border-color: var(--red); background: #fdeceb; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .bar span, .meter i { transition: width 0.5s ease-out; }
+  .ghost-box, .ghost-line { animation: pulse 1.2s ease-in-out infinite alternate; }
+  .main > *, .report-total, .report-subjects { animation: arrive 0.22s ease-out both; }
+  .main > .ghost-box, .report[aria-busy] .ghost-box { animation: pulse 1.2s ease-in-out infinite alternate; }
   button, a.ghost { transition: background-color 0.12s, border-color 0.12s; }
 }

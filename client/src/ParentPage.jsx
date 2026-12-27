@@ -8,11 +8,19 @@ export default function ParentPage({ token }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api(`/parent/${token}`).then(setChild, (err) => setError(err.message));
+    api(`/parent/${token}`, { started: window.parentResult }).then(setChild, (err) => setError(err.message));
+    window.parentResult = null; // a response can be read only once
   }, [token]);
 
   if (error) return <main className="report"><p className="error" role="alert">{error}</p></main>;
-  if (!child) return <main className="report"><p className="muted">Loading the result…</p></main>;
+  // While loading, the page already has its final shape, so nothing jumps when the marks arrive.
+  if (!child) return (
+    <main className="report" aria-busy="true" aria-label="Loading the result">
+      <header className="report-head"><p>Test result</p><h1 className="ghost-line" /><p className="ghost-line short" /></header>
+      <section className="report-total"><div className="ghost-box" /><div className="ghost-box" /></section>
+      <section className="report-subjects ghost-box tall" />
+    </main>
+  );
 
   const subjects = Object.entries(child.subjects);
   return (

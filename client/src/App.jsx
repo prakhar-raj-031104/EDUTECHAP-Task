@@ -49,6 +49,16 @@ function ChangeLog({ audit }) {
   );
 }
 
+// The frame of the staff screen, shown while the first data is on its way.
+function Shell() {
+  return (
+    <div className="shell" aria-busy="true" aria-label="Loading">
+      <aside className="side"><p className="brand"><span className="brand-mark" aria-hidden="true" />Test results</p></aside>
+      <main className="main"><div className="ghost-box" style={{ width: 220, height: 40 }} /><div className="ghost-box tall" style={{ marginTop: 28 }} /></main>
+    </div>
+  );
+}
+
 export default function App() {
   const [session, setSession] = useState(undefined); // undefined: checking, null: logged out, else { user, subjects, out_of }
   const [data, setData] = useState(null); // { students, review, audit }
@@ -60,11 +70,12 @@ export default function App() {
     try {
       // All four at once: the page is ready after one round trip, not two.
       const [me, students, review, audit] = await Promise.all([api('/me'), api('/results'), api('/review'), api('/audit')]);
+      localStorage.setItem('staff', '1');
       setSession(me);
       setData({ students, review, audit });
       setError('');
     } catch (err) {
-      if (err.status === 401) setSession(null);
+      if (err.status === 401) { localStorage.removeItem('staff'); setSession(null); }
       else setError(err.message);
     }
   }, []);
@@ -74,7 +85,9 @@ export default function App() {
   const change = (action) => action().then(load, (err) => setError(err.message));
 
   if (session === null) return <Login onLoggedIn={load} />;
-  if (!session || !data) return <main className="loading">{error ? <p className="error" role="alert">{error} <button onClick={load}>Try again</button></p> : <p className="muted">Loading…</p>}</main>;
+  if (error && (!session || !data)) return <main className="loading"><p className="error" role="alert">{error} <button onClick={load}>Try again</button></p></main>;
+  // Someone who was logged in last time sees the frame at once; anyone else sees the login page next.
+  if (!session || !data) return localStorage.getItem('staff') ? <Shell /> : null;
 
   const { user, subjects, out_of: outOf } = session;
   const isOwner = user.role === 'owner';

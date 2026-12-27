@@ -40,16 +40,14 @@ export const getResults = computeResults;
 // together, each running copy of the server asks the database once every few seconds, not 300 times.
 // The age limit (not a "marks changed" signal) keeps this correct when the host runs several copies.
 const PARENT_CACHE_MS = 5000;
-let cached = { at: 0, results: null };
-export function getResultsForParents() {
+let cached = { at: 0, byToken: null };
+export async function getResultForParent(token) {
   if (Date.now() - cached.at > PARENT_CACHE_MS) {
-    const results = computeResults().catch((err) => {
-      cached = { at: 0, results: null };
-      throw err;
-    });
-    cached = { at: Date.now(), results };
+    const byToken = computeResults().then((results) => new Map(results.map((r) => [r.token, r])));
+    byToken.catch(() => { cached = { at: 0, byToken: null }; }); // a failed read is not kept
+    cached = { at: Date.now(), byToken };
   }
-  return cached.results;
+  return (await cached.byToken).get(token);
 }
 
 // What a parent may see of their own child: no token, no raw marks.

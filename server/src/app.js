@@ -9,7 +9,7 @@ import { inTransaction, pool } from './db.js';
 import { UserError } from './errors.js';
 import { parseChemistry, parsePhysics, parseStudents } from './importers.js';
 import { passwordMatches } from './passwords.js';
-import { forParent, getResults, getResultsForParents } from './results.js';
+import { forParent, getResultForParent, getResults } from './results.js';
 import { reportRegisterProblems, saveEdit, saveEdits, saveUpload } from './save.js';
 
 const app = express();
@@ -40,7 +40,7 @@ async function readUpload(req, parser, ...args) {
 // ---- Parents: no login. Only the secret token finds a child, and only that child is returned. ----
 
 app.get('/api/parent/:token', route(async (req, res) => {
-  const child = (await getResultsForParents()).find((r) => r.token === req.params.token);
+  const child = await getResultForParent(req.params.token);
   if (!child) throw new UserError('This link is not valid. Please ask the institute for a new one.', 404);
   res.set('Cache-Control', 'no-store').json({ out_of: OUT_OF, ...forParent(child) });
 }));

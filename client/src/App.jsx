@@ -58,8 +58,8 @@ export default function App() {
 
   const load = useCallback(async () => {
     try {
-      const me = await api('/me');
-      const [students, review, audit] = await Promise.all([api('/results'), api('/review'), api('/audit')]);
+      // All four at once: the page is ready after one round trip, not two.
+      const [me, students, review, audit] = await Promise.all([api('/me'), api('/results'), api('/review'), api('/audit')]);
       setSession(me);
       setData({ students, review, audit });
       setError('');
